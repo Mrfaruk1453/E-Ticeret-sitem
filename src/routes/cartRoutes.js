@@ -13,10 +13,13 @@ router.get('/', (req, res) => {
 });
 
 // Sync cart from client cache (Vercel serverless multi-instance support)
+// Idempotent: only restores when server cart is empty so quantities never duplicate/multiply
 router.post('/sync', (req, res) => {
   try {
     const { items, couponCode } = req.body;
-    if (Array.isArray(items) && items.length > 0) {
+    const currentCart = cartService.getCartDetails(req.sessionToken);
+
+    if (currentCart.items.length === 0 && Array.isArray(items) && items.length > 0) {
       for (const it of items) {
         const variantId = it.variant_id || it.id;
         const qty = parseInt(it.quantity, 10) || 1;
@@ -26,14 +29,26 @@ router.post('/sync', (req, res) => {
           } catch (e) {}
         }
       }
+      if (couponCode) {
+        try {
+          cartService.applyCouponToCart(req.sessionToken, couponCode);
+        } catch (e) {}
+      }
     }
-    if (couponCode) {
-      try {
-        cartService.applyCouponToCart(req.sessionToken, couponCode);
-      } catch (e) {}
-    }
+
     const cart = cartService.getCartDetails(req.sessionToken);
     res.json({ success: true, cart, message: 'Sepet eşitlendi.' });
+  } catch (err) {
+    res.status(400).json({ success: false, error: err.message });
+  }
+});
+
+// Clear entire cart
+router.post('/clear', (req, res) => {
+  try {
+    cartService.clearCart(req.sessionToken);
+    const cart = cartService.getCartDetails(req.sessionToken);
+    res.json({ success: true, cart, message: 'Sepetiniz temizlendi.' });
   } catch (err) {
     res.status(400).json({ success: false, error: err.message });
   }

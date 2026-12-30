@@ -23,10 +23,14 @@ document.addEventListener('DOMContentLoaded', async () => {
   fetchAndRenderCatalog();
 });
 
-// URL Query Parametrelerinden filtre durumunu okur
+// URL Query Parametrelerinden ve temiz /kategori/:slug yolundan filtre durumunu okur
 function readFiltersFromURL() {
   const params = new URLSearchParams(window.location.search);
-  currentFilters.category = params.get('category') || '';
+  let categoryFromPath = '';
+  if (window.location.pathname.startsWith('/kategori/')) {
+    categoryFromPath = decodeURIComponent(window.location.pathname.replace('/kategori/', '').split('/')[0] || '');
+  }
+  currentFilters.category = params.get('category') || categoryFromPath || '';
   currentFilters.search = params.get('search') || '';
   currentFilters.min_price = params.get('min_price') || '';
   currentFilters.max_price = params.get('max_price') || '';

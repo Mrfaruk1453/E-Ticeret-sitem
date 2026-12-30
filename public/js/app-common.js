@@ -12,32 +12,68 @@ function formatMoney(cents) {
   }) + ' TL';
 }
 
-// Navigasyon çubuğundaki sepet sayacını günceller
-async function updateNavCartBadge() {
+// Tek seferlik eski/bozuk sepet önbelleği temizliği (hayalet 12 ürün bug fix)
+(function migrateCartCacheOnce() {
   try {
-    let res = await fetch('/api/cart');
-    let data = await res.json();
+    if (localStorage.getItem('multishop_cart_cache_v') !== '2') {
+      localStorage.removeItem('multishop_cart_items');
+      localStorage.removeItem('multishop_cart_coupon');
+      localStorage.setItem('multishop_cart_cache_v', '2');
+    }
+  } catch (e) {}
+})();
 
-    // Multi-instance serverless resilience: if server cart is empty but local cache has items, auto-sync
-    if (data.success && (!data.cart || !data.cart.items || data.cart.items.length === 0)) {
-      try {
-        const cached = JSON.parse(localStorage.getItem('multishop_cart_items') || '[]');
-        const coupon = localStorage.getItem('multishop_cart_coupon') || '';
-        if (cached.length > 0) {
-          const syncRes = await fetch('/api/cart/sync', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ items: cached, couponCode: coupon })
-          });
-          const syncData = await syncRes.json();
-          if (syncData.success && syncData.cart) {
-            data = syncData;
+// Sunucudan gelen güncel sepet durumunu yerel önbellekle senkronize eder
+function syncLocalCartCache(cart) {
+  try {
+    if (cart && Array.isArray(cart.items) && cart.items.length > 0) {
+      localStorage.setItem('multishop_cart_items', JSON.stringify(cart.items));
+      if (cart.coupon && cart.coupon.code) {
+        localStorage.setItem('multishop_cart_coupon', cart.coupon.code);
+      } else {
+        localStorage.removeItem('multishop_cart_coupon');
+      }
+    } else {
+      localStorage.removeItem('multishop_cart_items');
+      localStorage.removeItem('multishop_cart_coupon');
+    }
+  } catch (e) {}
+}
+
+let _cartSyncInFlight = null;
+
+// Navigasyon çubuğundaki sepet sayacını günceller
+async function updateNavCartBadge(cartDataOverride = null) {
+  try {
+    let data = cartDataOverride ? { success: true, cart: cartDataOverride } : null;
+
+    if (!data) {
+      const res = await fetch('/api/cart', { cache: 'no-store' });
+      data = await res.json();
+
+      // Multi-instance serverless resilience: if server cart is empty but local cache has valid items, auto-sync once
+      if (data.success && (!data.cart || !data.cart.items || data.cart.items.length === 0)) {
+        try {
+          const cached = JSON.parse(localStorage.getItem('multishop_cart_items') || '[]');
+          const coupon = localStorage.getItem('multishop_cart_coupon') || '';
+          if (cached.length > 0) {
+            if (!_cartSyncInFlight) {
+              _cartSyncInFlight = fetch('/api/cart/sync', {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ items: cached, couponCode: coupon })
+              }).then(r => r.json()).finally(() => { _cartSyncInFlight = null; });
+            }
+            const syncData = await _cartSyncInFlight;
+            if (syncData && syncData.success && syncData.cart) {
+              data = syncData;
+            }
           }
-        }
-      } catch (e) {}
+        } catch (e) {}
+      }
     }
 
-    if (data.success && data.cart) {
+    if (data && data.success && data.cart) {
       const badges = document.querySelectorAll('.cart-badge');
       const newCount = data.cart.item_count || 0;
       badges.forEach(b => {
@@ -51,15 +87,7 @@ async function updateNavCartBadge() {
         }
       });
 
-      if (data.cart.items && data.cart.items.length > 0) {
-        try {
-          localStorage.setItem('multishop_cart_items', JSON.stringify(data.cart.items));
-          if (data.cart.coupon) {
-            localStorage.setItem('multishop_cart_coupon', data.cart.coupon.code);
-          }
-        } catch (e) {}
-      }
-
+      syncLocalCartCache(data.cart);
       return data.cart;
     }
   } catch (err) {
@@ -215,18 +243,21 @@ function closeCartDrawer() {
   document.body.style.overflow = '';
 }
 
-async function renderCartDrawer() {
+async function renderCartDrawer(cartOverride = null) {
   const itemsContainer = document.getElementById('cart-drawer-items');
   const shippingBox = document.getElementById('cart-drawer-shipping-box');
   const footerBox = document.getElementById('cart-drawer-footer');
 
   try {
-    const res = await fetch('/api/cart');
-    const json = await res.json();
-    if (!json.success || !json.cart) return;
+    let cart = cartOverride;
+    if (!cart) {
+      const res = await fetch('/api/cart', { cache: 'no-store' });
+      const json = await res.json();
+      if (!json.success || !json.cart) return;
+      cart = json.cart;
+    }
 
-    const cart = json.cart;
-    updateNavCartBadge();
+    updateNavCartBadge(cart);
 
     // Ücretsiz Kargo İlerleme Çubuğu (500 TL = 50000 kuruş)
     const thresholdCents = 50000;
@@ -309,7 +340,7 @@ async function renderCartDrawer() {
         </div>
         ${cart.discount_cents > 0 ? `
           <div class="cart-drawer-summary-row text-success">
-            <span>İndirim (${cart.applied_coupon?.code || 'Kupon'}):</span>
+            <span>İndirim (${cart.coupon?.code || 'Kupon'}):</span>
             <span>-${formatMoney(cart.discount_cents)}</span>
           </div>
         ` : ''}
@@ -327,6 +358,9 @@ async function renderCartDrawer() {
             <i class="fa fa-lock mr-2"></i> Siparişi Tamamla
           </a>
         </div>
+        <button type="button" class="btn btn-link btn-sm text-muted btn-block mt-2 p-0" onclick="clearEntireCart()" style="font-size: 12px;">
+          <i class="fa fa-trash mr-1"></i> Sepeti Temizle
+        </button>
       `;
     }
 
@@ -344,8 +378,8 @@ async function updateDrawerItemQty(itemId, newQty) {
     });
     const json = await res.json();
     if (json.success) {
-      renderCartDrawer();
-      updateNavCartBadge();
+      syncLocalCartCache(json.cart);
+      renderCartDrawer(json.cart);
     } else {
       showToast(json.error || 'Adet güncellenemedi.', 'danger');
     }
@@ -363,11 +397,28 @@ async function removeDrawerItem(itemId) {
     });
     const json = await res.json();
     if (json.success) {
-      renderCartDrawer();
-      updateNavCartBadge();
+      syncLocalCartCache(json.cart);
+      renderCartDrawer(json.cart);
       showToast('Ürün sepetten kaldırıldı.', 'info');
     } else {
       showToast(json.error || 'Ürün kaldırılamadı.', 'danger');
+    }
+  } catch (err) {
+    showToast('Bağlantı hatası.', 'danger');
+  }
+}
+
+async function clearEntireCart() {
+  try {
+    const res = await fetch('/api/cart/clear', { method: 'POST' });
+    const json = await res.json();
+    if (json.success) {
+      syncLocalCartCache(json.cart);
+      renderCartDrawer(json.cart);
+      if (typeof loadCart === 'function') loadCart();
+      showToast('Sepetiniz tamamen temizlendi.', 'info');
+    } else {
+      showToast(json.error || 'Sepet temizlenemedi.', 'danger');
     }
   } catch (err) {
     showToast('Bağlantı hatası.', 'danger');
@@ -389,7 +440,8 @@ async function quickAddToCart(variantId, productName = 'Ürün') {
     });
     const json = await res.json();
     if (json.success) {
-      updateNavCartBadge();
+      syncLocalCartCache(json.cart);
+      updateNavCartBadge(json.cart);
       openCartDrawer();
       showToast(`✨ ${productName} sepete eklendi!`, 'success');
     } else {
@@ -485,15 +537,61 @@ document.addEventListener('DOMContentLoaded', () => {
   });
 
 
-  // Bülten Formlarını Gerçek API'ye Bağla (Sahte alertler yerine)
-  document.querySelectorAll('form.newsletter-form, .newsletter-form-container form, form').forEach(form => {
-    const emailInput = form.querySelector('input[type="email"]');
-    if (emailInput && !form.getAttribute('action')?.startsWith('/api/checkout') && !form.getAttribute('action')?.startsWith('/api/cart')) {
-      form.removeAttribute('onsubmit');
-      form.classList.add('newsletter-form');
-      form.addEventListener('submit', (e) => handleNewsletterSubmit(e, form));
-    }
+  // Bülten Formlarını Gerçek API'ye Bağla (Sadece bülten formlarını hedefler; ödeme/iletişim formlarını etkilemez)
+  document.querySelectorAll('form.newsletter-form').forEach(form => {
+    form.removeAttribute('onsubmit');
+    form.addEventListener('submit', (e) => handleNewsletterSubmit(e, form));
   });
+
+  // İletişim Formunu Gerçek /api/contact Uç Noktasına Bağla
+  const contactForm = document.getElementById('contactForm');
+  if (contactForm) {
+    contactForm.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const name = document.getElementById('name')?.value.trim();
+      const email = document.getElementById('email')?.value.trim();
+      const subject = document.getElementById('subject')?.value.trim();
+      const message = document.getElementById('message')?.value.trim();
+      const successBox = document.getElementById('success');
+      const btn = document.getElementById('sendMessageButton');
+
+      if (!name || !email || !email.includes('@') || !message) {
+        showToast('Lütfen adınız, geçerli e-posta adresiniz ve mesajınızı giriniz.', 'danger');
+        return;
+      }
+
+      const origHtml = btn ? btn.innerHTML : '';
+      if (btn) {
+        btn.disabled = true;
+        btn.innerHTML = '<i class="fa fa-spinner fa-spin mr-1"></i> Gönderiliyor...';
+      }
+
+      try {
+        const res = await fetch('/api/contact', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ name, email, subject, message })
+        });
+        const data = await res.json();
+        if (data.success) {
+          if (successBox) {
+            successBox.innerHTML = `<div class="alert alert-success alert-dismissible fade show"><strong>${data.message}</strong><button type="button" class="close" data-dismiss="alert">&times;</button></div>`;
+          }
+          showToast(data.message, 'success');
+          contactForm.reset();
+        } else {
+          showToast(data.error || 'Mesaj gönderilemedi.', 'danger');
+        }
+      } catch (err) {
+        showToast('Bağlantı hatası oluştu, lütfen tekrar deneyin.', 'danger');
+      } finally {
+        if (btn) {
+          btn.disabled = false;
+          btn.innerHTML = origHtml;
+        }
+      }
+    });
+  }
 
   // Arama formu
   const searchForms = document.querySelectorAll('.header-search-form');

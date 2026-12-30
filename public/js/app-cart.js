@@ -21,8 +21,12 @@ async function loadCart() {
   if (!tableBody) return;
 
   try {
-    const res = await fetch('/api/cart');
+    const res = await fetch('/api/cart', { cache: 'no-store' });
     const data = await res.json();
+
+    if (data.success && data.cart && typeof syncLocalCartCache === 'function') {
+      syncLocalCartCache(data.cart);
+    }
 
     if (!data.success || !data.cart || data.cart.items.length === 0) {
       tableBody.innerHTML = `
@@ -44,7 +48,7 @@ async function loadCart() {
         checkoutBtn.classList.add('disabled');
         checkoutBtn.removeAttribute('href');
       }
-      updateNavCartBadge();
+      updateNavCartBadge(data.cart || { items: [], item_count: 0 });
       return;
     }
 
@@ -146,7 +150,7 @@ async function loadCart() {
       });
     });
 
-    updateNavCartBadge();
+    updateNavCartBadge(cart);
 
   } catch (err) {
     console.error('Sepet yükleme hatası:', err);
@@ -162,6 +166,7 @@ async function updateItemQuantity(cartItemId, newQty) {
     });
     const data = await res.json();
     if (data.success) {
+      if (typeof syncLocalCartCache === 'function') syncLocalCartCache(data.cart);
       loadCart();
     } else {
       showToast(data.error || 'Miktar güncellenemedi.', 'error');
@@ -180,6 +185,7 @@ async function removeCartItem(cartItemId) {
     });
     const data = await res.json();
     if (data.success) {
+      if (typeof syncLocalCartCache === 'function') syncLocalCartCache(data.cart);
       showToast('Ürün sepetten çıkarıldı.', 'info');
       loadCart();
     } else {
@@ -210,6 +216,7 @@ function setupCouponForm() {
       });
       const data = await res.json();
       if (data.success) {
+        if (typeof syncLocalCartCache === 'function') syncLocalCartCache(data.cart);
         showToast(data.message || 'Kupon başarıyla uygulandı!', 'success');
         couponInput.value = '';
         loadCart();
@@ -229,6 +236,7 @@ async function handleRemoveCoupon() {
     });
     const data = await res.json();
     if (data.success) {
+      if (typeof syncLocalCartCache === 'function') syncLocalCartCache(data.cart);
       showToast('Kupon kaldırıldı.', 'info');
       loadCart();
     }

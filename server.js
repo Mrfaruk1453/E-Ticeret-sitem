@@ -45,15 +45,27 @@ app.use((req, res, next) => {
   next();
 });
 
-// 6. Newsletter / E-Bülten Kayıt Formu API Uç Noktası
-app.post('/api/newsletter', (req, res) => {
-  const email = (req.body && req.body.email) || '';
-  if (!email || !email.includes('@')) {
-    return res.status(400).json({ success: false, message: 'Geçerli bir e-posta adresi giriniz.' });
+// API yanıtlarının tarayıcı veya CDN tarafından önbelleklenmesini engelle
+app.use('/api', (req, res, next) => {
+  res.setHeader('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
+  res.setHeader('Pragma', 'no-cache');
+  res.setHeader('Expires', '0');
+  next();
+});
+
+// İletişim Formu API Uç Noktası
+app.post('/api/contact', (req, res) => {
+  const { name, email, subject, message } = req.body || {};
+  if (!name || !name.trim() || !email || !email.includes('@') || !message || !message.trim()) {
+    return res.status(400).json({
+      success: false,
+      error: 'Lütfen adınız, geçerli e-posta adresiniz ve mesaj alanlarını doldurunuz.'
+    });
   }
+  console.log(`[İLETİŞİM FORMU] Gönderen: ${name.trim()} <${email.trim()}> | Konu: ${(subject || '-').trim()}`);
   return res.json({
     success: true,
-    message: 'Tebrikler! Bültenimize başarıyla abone oldunuz. Kampanya ve indirimlerden ilk siz haberdar olacaksınız.'
+    message: 'Mesajınız başarıyla iletildi! En kısa sürede e-posta adresiniz üzerinden size dönüş yapacağız.'
   });
 });
 

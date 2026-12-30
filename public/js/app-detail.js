@@ -360,19 +360,11 @@ async function handleAddToCart() {
       showToast(`✨ ${currentProduct.name} (${selectedVariant.size}/${selectedVariant.color}) sepete eklendi!`, 'success');
       
       // Update client-side cache for serverless resiliency
-      if (data.cart && data.cart.items) {
-        try {
-          localStorage.setItem('multishop_cart_items', JSON.stringify(data.cart.items));
-        } catch (e) {}
-      } else {
-        try {
-          let cached = JSON.parse(localStorage.getItem('multishop_cart_items') || '[]');
-          cached.push({ variant_id: selectedVariant.id, quantity });
-          localStorage.setItem('multishop_cart_items', JSON.stringify(cached));
-        } catch (e) {}
+      if (data.cart && typeof syncLocalCartCache === 'function') {
+        syncLocalCartCache(data.cart);
       }
 
-      updateNavCartBadge();
+      updateNavCartBadge(data.cart || null);
       if (typeof openCartDrawer === 'function') {
         openCartDrawer();
       }
