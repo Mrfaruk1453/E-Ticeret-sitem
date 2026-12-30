@@ -625,6 +625,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   // Profesyonel E-Ticaret Modüllerini Başlat
   initTopbarQuickActions();
+  initMobileSearchBar();
   updateWishlistBadge();
   initRecaptchaWidgets();
 });
@@ -717,7 +718,7 @@ function initTopbarQuickActions() {
   trackBtn.href = '/siparis-takip.html';
   trackBtn.className = 'btn btn-sm btn-outline-dark font-weight-bold mr-2 btn-order-track-trigger';
   trackBtn.style.borderRadius = '6px';
-  trackBtn.innerHTML = '<i class="fa fa-truck mr-1 text-primary"></i><span class="d-none d-sm-inline">Sipariş Takip</span>';
+  trackBtn.innerHTML = '<i class="fa fa-truck mr-1"></i><span>Sipariş Takip</span>';
   trackBtn.title = 'Sipariş Durumunu Sorgula';
 
   const wishBtn = document.createElement('button');
@@ -730,6 +731,45 @@ function initTopbarQuickActions() {
 
   parent.insertBefore(trackBtn, topbarCartBtn);
   parent.insertBefore(wishBtn, topbarCartBtn);
+}
+
+/* ==========================================================================
+   Mobil Arama Çubuğu (Masaüstü araması d-none d-lg-flex olduğunda görünür)
+   ========================================================================== */
+function initMobileSearchBar() {
+  if (window.location.pathname.includes('admin')) return;
+  if (document.getElementById('mobile-global-search')) return;
+  const stickyNav = document.querySelector('.sticky-nav-wrapper');
+  if (!stickyNav) return;
+
+  const bar = document.createElement('div');
+  bar.id = 'mobile-global-search';
+  bar.className = 'container-fluid bg-light py-2 px-3 border-bottom d-lg-none';
+  bar.innerHTML = `
+    <form class="header-search-form mobile-search-form" action="/shop.html" method="GET">
+      <div class="input-group input-group-sm">
+        <input type="text" name="search" class="form-control" placeholder="Ürün, kategori veya marka ara..." aria-label="Mobilde Ürün Ara" style="border-radius: 6px 0 0 6px; height: 40px;">
+        <div class="input-group-append">
+          <button class="btn btn-primary px-3" type="submit" aria-label="Ara" style="border-radius: 0 6px 6px 0;">
+            <i class="fa fa-search"></i>
+          </button>
+        </div>
+      </div>
+    </form>
+  `;
+  stickyNav.insertAdjacentElement('afterend', bar);
+
+  const form = bar.querySelector('form');
+  if (form) {
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      const input = form.querySelector('input[type="text"]');
+      if (input) {
+        window.location.href = `/shop.html?search=${encodeURIComponent(input.value.trim())}`;
+      }
+    });
+    initLiveSearchAutocomplete(form);
+  }
 }
 
 /* ==========================================================================

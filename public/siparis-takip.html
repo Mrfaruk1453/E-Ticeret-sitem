@@ -195,13 +195,11 @@
                         </div>
 
                         <form id="page-order-track-form" class="mb-4">
-                            <div class="input-group input-group-lg">
-                                <input type="text" id="page-order-track-input" class="form-control font-weight-bold" placeholder="Örn: ORD-123456-ABCD" required style="border-radius: 8px 0 0 8px;">
-                                <div class="input-group-append">
-                                    <button type="submit" class="btn btn-primary font-weight-bold px-4" style="border-radius: 0 8px 8px 0;">
-                                        <i class="fa fa-search mr-2"></i>Sorgula
-                                    </button>
-                                </div>
+                            <div class="d-flex flex-column flex-sm-row" style="gap: 10px;">
+                                <input type="text" id="page-order-track-input" class="form-control form-control-lg font-weight-bold flex-grow-1" placeholder="Örn: ORD-123456-ABCD" required style="border-radius: 8px;">
+                                <button type="submit" class="btn btn-primary btn-lg font-weight-bold px-4" style="border-radius: 8px; white-space: nowrap;">
+                                    <i class="fa fa-search mr-2"></i>Sorgula
+                                </button>
                             </div>
                             <div id="page-order-track-error" class="mt-2"></div>
                         </form>
