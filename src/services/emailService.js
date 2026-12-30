@@ -6,7 +6,7 @@ const STORE_EMAIL = process.env.STORE_EMAIL || 'siparis@magaza.com';
 let transporter;
 
 if (process.env.SMTP_HOST) {
-  transporter = nodemailer.createTransporter({
+  transporter = nodemailer.createTransport({
     host: process.env.SMTP_HOST,
     port: parseInt(process.env.SMTP_PORT || '587', 10),
     secure: process.env.SMTP_SECURE === 'true',

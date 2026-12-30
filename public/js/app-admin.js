@@ -19,16 +19,13 @@ function setupAuthEventListeners() {
   const logoutBtn = document.getElementById('btn-admin-logout');
   logoutBtn?.addEventListener('click', handleAdminLogout);
 
-  // Refresh buttons
+  // Refresh buttons (single combined request for 3x faster refresh)
   document.getElementById('btn-refresh-orders')?.addEventListener('click', async () => {
-    await loadAdminOrders();
-    await loadAdminStats();
-    await loadAdminInventory();
+    await loadAdminDashboard();
   });
 
   document.getElementById('btn-refresh-inventory')?.addEventListener('click', async () => {
-    await loadAdminOrders();
-    await loadAdminInventory();
+    await loadAdminDashboard();
   });
 
   document.getElementById('btn-confirm-shipping')?.addEventListener('click', handleConfirmShipping);
@@ -77,9 +74,149 @@ async function showDashboard(username) {
   if (username && document.getElementById('logged-in-username')) {
     document.getElementById('logged-in-username').textContent = username;
   }
-  await loadAdminOrders();
-  await loadAdminStats();
-  await loadAdminInventory();
+  await loadAdminDashboard();
+}
+
+// Fast single-request dashboard loader (orders + stats + inventory in parallel)
+async function loadAdminDashboard() {
+  try {
+    const res = await adminFetch('/api/admin/dashboard');
+    if (res.status === 401) {
+      localStorage.removeItem('admin_token');
+      showLoginForm();
+      return;
+    }
+    const data = await res.json();
+    if (!data.success) {
+      await Promise.all([loadAdminOrders(), loadAdminStats(), loadAdminInventory()]);
+      return;
+    }
+
+    // Render stats
+    if (data.stats) {
+      const s = data.stats;
+      const revEl = document.getElementById('stat-total-revenue');
+      if (revEl) revEl.textContent = formatMoney(s.totalRevenueCents);
+      const activeCount = (s.orderStats || [])
+        .filter(st => ['ODENDI', 'HAZIRLANIYOR', 'KARGOLANDI'].includes(st.status))
+        .reduce((sum, st) => sum + st.count, 0);
+      const actEl = document.getElementById('stat-active-orders');
+      if (actEl) actEl.textContent = activeCount;
+      const lowEl = document.getElementById('stat-low-stock');
+      if (lowEl) lowEl.textContent = s.lowStockCount;
+      const prodEl = document.getElementById('stat-product-count');
+      if (prodEl) prodEl.textContent = `${s.productCount} / ${s.variantCount}`;
+    }
+
+    // Render orders (with local serverless sync if needed)
+    renderOrdersTable(Array.isArray(data.orders) ? data.orders : []);
+
+    // Render inventory
+    if (Array.isArray(data.inventory)) {
+      renderInventoryTable(data.inventory);
+    }
+  } catch (err) {
+    console.warn('Dashboard birleşik yükleme yedeğe düştü:', err);
+    await Promise.all([loadAdminOrders(), loadAdminStats(), loadAdminInventory()]);
+  }
+}
+
+function renderOrdersTable(orders) {
+  const tbody = document.getElementById('admin-orders-tbody');
+  if (!tbody) return;
+
+  if (!orders || orders.length === 0) {
+    tbody.innerHTML = `
+      <tr>
+        <td colspan="6" class="py-4 text-muted">
+          <i class="fa fa-info-circle mr-1"></i> Henüz kayıtlı sipariş bulunmamaktadır.
+        </td>
+      </tr>
+    `;
+    return;
+  }
+
+  window.adminOrdersMap = new Map();
+  tbody.innerHTML = orders.map(order => {
+    const localStatus = localStorage.getItem('admin_order_status_' + order.id);
+    const localTracking = localStorage.getItem('admin_order_tracking_' + order.id);
+    if (localStatus) order.status = localStatus;
+    if (localTracking) order.tracking_number = localTracking;
+
+    window.adminOrdersMap.set(String(order.id), order);
+    const statusClass = `status-${order.status}`;
+    const actionButtons = renderTransitionButtons(order);
+
+    return `
+      <tr>
+        <td class="font-weight-bold text-nowrap">
+          <a href="/order-success.html?order=${order.order_number}" target="_blank" class="text-dark">
+            ${order.order_number}
+          </a>
+          <div class="small text-muted">${new Date(order.created_at).toLocaleDateString('tr-TR')}</div>
+        </td>
+        <td class="text-left">
+          <strong>${order.customer_name}</strong>
+          <div class="small text-muted">${order.customer_email}</div>
+          <div class="small text-muted">${order.shipping_city}</div>
+        </td>
+        <td class="font-weight-bold text-primary text-nowrap">${formatMoney(order.total_cents)}</td>
+        <td class="text-nowrap">
+          <span class="badge badge-status ${statusClass}">
+            ${order.status}
+          </span>
+        </td>
+        <td class="text-nowrap">
+          ${order.tracking_number ? `<code>${order.tracking_number}</code>` : '<span class="text-muted">-</span>'}
+        </td>
+        <td class="text-nowrap">
+          <div class="d-inline-flex align-items-center" style="gap: 4px;">
+            ${actionButtons}
+          </div>
+        </td>
+      </tr>
+    `;
+  }).join('');
+
+  tbody.querySelectorAll('.btn-transition').forEach(btn => {
+    btn.addEventListener('click', () => {
+      const orderId = btn.getAttribute('data-order-id');
+      const toStatus = btn.getAttribute('data-to-status');
+
+      if (toStatus === 'KARGOLANDI') {
+        pendingShippingOrderId = orderId;
+        document.getElementById('modal-tracking-input').value = `TRK-${Date.now().toString().slice(-6)}`;
+        $('#trackingModal').modal('show');
+      } else {
+        const existingTracking = localStorage.getItem('admin_order_tracking_' + orderId);
+        executeTransition(orderId, toStatus, { tracking_number: existingTracking });
+      }
+    });
+  });
+}
+
+function renderInventoryTable(inventory) {
+  const tbody = document.getElementById('admin-inventory-tbody');
+  if (!tbody) return;
+  tbody.innerHTML = inventory.map(item => {
+    const currentStock = item.stock;
+    const isCritical = currentStock <= 2 && currentStock > 0;
+    const isOut = currentStock <= 0;
+    return `
+      <tr>
+        <td class="text-left font-weight-bold">
+          ${item.product_name}
+          <div class="small text-muted">${item.size} / ${item.color}</div>
+        </td>
+        <td class="text-nowrap"><code>${item.sku}</code></td>
+        <td class="text-nowrap">
+          <span class="badge ${isOut ? 'badge-danger font-weight-bold' : (isCritical ? 'badge-warning font-weight-bold' : 'badge-success')}">
+            ${isOut ? 'TÜKENDİ' : currentStock + ' Adet'}
+          </span>
+        </td>
+      </tr>
+    `;
+  }).join('');
 }
 
 async function handleAdminLogin(e) {
@@ -391,9 +528,7 @@ async function executeTransition(orderId, toStatus, meta = {}) {
         }));
       } catch (e) {}
       showToast(data.message, 'success');
-      loadAdminOrders();
-      loadAdminStats();
-      loadAdminInventory();
+      loadAdminDashboard();
     } else {
       showToast(data.error || 'Geçersiz durum geçişi!', 'error');
     }

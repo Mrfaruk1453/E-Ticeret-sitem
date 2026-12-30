@@ -502,8 +502,11 @@ async function handleNewsletterSubmit(e, form) {
 }
 
 document.addEventListener('DOMContentLoaded', () => {
-  updateNavCartBadge();
-  ensureCartDrawerElements();
+  const isAdminPage = window.location.pathname.includes('admin');
+  if (!isAdminPage) {
+    updateNavCartBadge();
+    ensureCartDrawerElements();
+  }
 
   // Sticky Nav Gözlemcisi
   const navWrapper = document.querySelector('.sticky-nav-wrapper');

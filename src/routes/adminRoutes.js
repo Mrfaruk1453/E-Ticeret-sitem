@@ -114,6 +114,47 @@ router.get('/auth-status', (req, res) => {
 // Protected routes below
 router.use(requireAdminAuth);
 
+// Combined fast dashboard endpoint (orders + stats + inventory in 1 request)
+router.get('/dashboard', (req, res) => {
+  try {
+    const orders = orderService.getAllOrders();
+    const inventory = orderService.getInventoryStatus();
+
+    const orderStats = db.prepare(`
+      SELECT status, COUNT(*) as count
+      FROM orders
+      GROUP BY status
+    `).all();
+
+    const revenueRow = db.prepare(`
+      SELECT SUM(total_cents) as total_revenue_cents
+      FROM orders
+      WHERE status IN ('ODENDI', 'HAZIRLANIYOR', 'KARGOLANDI', 'TESLIM_EDILDI')
+    `).get();
+
+    const productCount = db.prepare('SELECT COUNT(*) as count FROM products').get().count;
+    const variantCount = db.prepare('SELECT COUNT(*) as count FROM product_variants').get().count;
+    const lowStockCount = db.prepare('SELECT COUNT(*) as count FROM product_variants WHERE stock <= 2').get().count;
+
+    res.json({
+      success: true,
+      orders,
+      statuses: STATUSES,
+      transitions: PERMITTED_TRANSITIONS,
+      inventory,
+      stats: {
+        orderStats,
+        totalRevenueCents: revenueRow ? revenueRow.total_revenue_cents || 0 : 0,
+        productCount,
+        variantCount,
+        lowStockCount
+      }
+    });
+  } catch (err) {
+    res.status(500).json({ success: false, error: err.message });
+  }
+});
+
 // List all orders
 router.get('/orders', (req, res) => {
   try {
