@@ -525,36 +525,6 @@ function seedDatabase() {
 
     // ŞABLONUN ORİJİNAL GÖRSELLERİNE BİREBİR UYGUN DİĞER ÜRÜNLER (Görsel-İsim Uyumu Tam!)
     {
-      cat: 'kamera',
-      name: 'Olympus E-450 SLR Profesyonel Fotoğraf Makinesi & Lens Kiti',
-      slug: 'olympus-e450-slr-fotograf-makinesi-kiti',
-      desc: '10.0 Megapiksel Canlı MOS sensör, 14-42mm ED lens, kompakt ve hafif gövde tasarımıyla yüksek performanslı dijital SLR fotoğraf makinesi.',
-      base_price_cents: 145000, image: 'img/cat-2.jpg', rating: 4.9, review_count: 178, is_featured: 1, is_recent: 1,
-      variants: [
-        { sku: 'OLY-STD-SIY', size: 'Standart', color: 'Siyah', stock: 6, price_cents: 145000 }
-      ]
-    },
-    {
-      cat: 'kamera',
-      name: 'Lumix 4K Aynasız Profesyonel Fotoğraf Makinesi & Zoom Lens',
-      slug: 'lumix-4k-aynasiz-fotograf-makinesi',
-      desc: '14-50mm optik görüntü sabitlemeli zoom lens, 4K video çekim yeteneği, profesyonel manuel ayar tekerlekleri.',
-      base_price_cents: 185000, image: 'img/product-1.jpg', rating: 4.9, review_count: 160, is_featured: 1, is_recent: 1,
-      variants: [
-        { sku: 'CAM-STD-SIY', size: 'Standart', color: 'Siyah', stock: 5, price_cents: 185000 }
-      ]
-    },
-    {
-      cat: 'kamera',
-      name: 'DJI Phantom 4K Kameralı Profesyonel Drone & Gimbal',
-      slug: 'dji-phantom-4k-kamerali-drone',
-      desc: '3 eksenli mekanik gimbal, 4K Ultra HD kamera, GPS destekli otomatik eve dönüş ve akıllı uçuş modları.',
-      base_price_cents: 245000, image: 'img/product-5.jpg', rating: 4.9, review_count: 210, is_featured: 1, is_recent: 1,
-      variants: [
-        { sku: 'DRN-STD-BEY', size: 'Standart', color: 'Beyaz', stock: 4, price_cents: 245000 }
-      ]
-    },
-    {
       cat: 'kozmetik',
       name: 'Curology 3lü Günlük Cilt Bakım & Yüz Temizleme Seti',
       slug: 'curology-3lu-cilt-bakim-temizleme-seti',
@@ -603,16 +573,6 @@ function seedDatabase() {
       base_price_cents: 65000, image: 'img/product-3.jpg', rating: 4.8, review_count: 89, is_featured: 1, is_recent: 0,
       variants: [
         { sku: 'LMB-STD-KAH', size: 'Standart', color: 'Kahverengi', stock: 8, price_cents: 65000 }
-      ]
-    },
-    {
-      cat: 'blazerler',
-      name: 'Turkuaz Ergonomik Ayarlanabilir Deri Ofis Çalışma Koltuğu',
-      slug: 'turkuaz-ergonomik-deri-ofis-koltugu',
-      desc: 'Krom gövdeli, amortisörlü yükseklik ayarı, bel destekli pedli turkuaz deri yönetici ve çalışma koltuğu.',
-      base_price_cents: 165000, image: 'img/product-9.jpg', rating: 4.8, review_count: 98, is_featured: 1, is_recent: 0,
-      variants: [
-        { sku: 'CHR-STD-TUR', size: 'Standart', color: 'Turkuaz Mavi', stock: 6, price_cents: 165000 }
       ]
     }
   ];
