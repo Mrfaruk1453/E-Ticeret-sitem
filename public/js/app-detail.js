@@ -66,7 +66,7 @@ function renderProductDetail(p) {
     canonicalLink.rel = 'canonical';
     document.head.appendChild(canonicalLink);
   }
-  canonicalLink.href = `https://e-ticeret-sitem.vercel.app/detail.html?slug=${p.slug}`;
+  canonicalLink.href = `https://kruvane.vercel.app/detail.html?slug=${p.slug}`;
 
   const setMetaProp = (prop, val) => {
     let el = document.querySelector(`meta[property="${prop}"]`);
@@ -79,8 +79,8 @@ function renderProductDetail(p) {
   };
   setMetaProp('og:title', `${p.name} | Kruvane`);
   setMetaProp('og:description', cleanDesc);
-  setMetaProp('og:image', p.image || 'https://e-ticeret-sitem.vercel.app/img/carousel-1.jpg');
-  setMetaProp('og:url', `https://e-ticeret-sitem.vercel.app/detail.html?slug=${p.slug}`);
+  setMetaProp('og:image', p.image || 'https://kruvane.vercel.app/img/carousel-1.jpg');
+  setMetaProp('og:url', `https://kruvane.vercel.app/detail.html?slug=${p.slug}`);
 
   // Inject Product & Breadcrumb JSON-LD Schema
   let schemaScript = document.getElementById('product-jsonld');
@@ -97,9 +97,9 @@ function renderProductDetail(p) {
     "@graph": [
       {
         "@type": "Product",
-        "@id": `https://e-ticeret-sitem.vercel.app/detail.html?slug=${p.slug}#product`,
+        "@id": `https://kruvane.vercel.app/detail.html?slug=${p.slug}#product`,
         "name": p.name,
-        "image": [p.image || "https://e-ticeret-sitem.vercel.app/img/carousel-1.jpg"],
+        "image": [p.image || "https://kruvane.vercel.app/img/carousel-1.jpg"],
         "description": p.description || p.name,
         "sku": (p.variants && p.variants[0] && p.variants[0].sku) ? p.variants[0].sku : `MS-${p.id}`,
         "brand": {
@@ -111,7 +111,7 @@ function renderProductDetail(p) {
           "priceCurrency": "TRY",
           "price": (p.base_price_cents / 100).toFixed(2),
           "availability": inStock ? "https://schema.org/InStock" : "https://schema.org/OutOfStock",
-          "url": `https://e-ticeret-sitem.vercel.app/detail.html?slug=${p.slug}`,
+          "url": `https://kruvane.vercel.app/detail.html?slug=${p.slug}`,
           "seller": {
             "@type": "Organization",
             "name": "Kruvane"
@@ -132,19 +132,19 @@ function renderProductDetail(p) {
             "@type": "ListItem",
             "position": 1,
             "name": "Anasayfa",
-            "item": "https://e-ticeret-sitem.vercel.app/"
+            "item": "https://kruvane.vercel.app/"
           },
           {
             "@type": "ListItem",
             "position": 2,
             "name": p.category_name || "Koleksiyon",
-            "item": `https://e-ticeret-sitem.vercel.app/shop.html?category=${p.category_slug}`
+            "item": `https://kruvane.vercel.app/shop.html?category=${p.category_slug}`
           },
           {
             "@type": "ListItem",
             "position": 3,
             "name": p.name,
-            "item": `https://e-ticeret-sitem.vercel.app/detail.html?slug=${p.slug}`
+            "item": `https://kruvane.vercel.app/detail.html?slug=${p.slug}`
           }
         ]
       }

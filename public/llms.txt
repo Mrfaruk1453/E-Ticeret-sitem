@@ -3,7 +3,7 @@
 > Kruvane, modern, güvenli ve kuruş bazlı hesaplama mimarisine sahip lüks moda, giyim ve aksesuar e-ticaret platformudur. 6698 sayılı KVKK ve 6502 sayılı Tüketicinin Korunması Kanunu'na tam uyumlu olarak hizmet verir.
 
 ## Genel Bilgiler
-- **Web Sitesi:** https://e-ticeret-sitem.vercel.app/
+- **Web Sitesi:** https://kruvane.vercel.app/
 - **Sektör:** Moda, Hazır Giyim, Takım Elbise, Ayakkabı, Çocuk Giyimi, Aksesuar
 - **Para Birimi:** Türk Lirası (TRY / TL) - Kuruş bazlı integer hesaplama
 - **Kargo Politikası:** 500 TL üzeri tüm siparişlerde Ücretsiz Standart Kargo (1-2 iş günü teslimat)
@@ -11,14 +11,14 @@
 - **Ödeme:** 256-Bit SSL, 3D Secure Kredi/Banka Kartı ve Havale/EFT
 
 ## Ana Sayfalar ve Dokümantasyon
-- [Anasayfa](https://e-ticeret-sitem.vercel.app/): Kampanyalar, öne çıkan koleksiyonlar ve yeni gelenler.
-- [Ürün Kataloğu / Mağaza](https://e-ticeret-sitem.vercel.app/shop.html): Kategori, fiyat ve özellik filtrelemeli tam ürün listesi.
-- [Hakkımızda](https://e-ticeret-sitem.vercel.app/hakkinda.html): Kruvane şirket hikayesi, vizyon ve misyon ilkeleri.
-- [Sıkça Sorulan Sorular (SSS)](https://e-ticeret-sitem.vercel.app/sss.html): Sipariş, kargo, ödeme ve iade süreçleri hakkında cevaplar.
-- [Yardım & İade Rehberi](https://e-ticeret-sitem.vercel.app/yardim.html): 4 adımlı iade süreci ve kargo takip rehberi.
-- [Gizlilik Politikası ve KVKK](https://e-ticeret-sitem.vercel.app/gizlilik.html): 6698 sayılı kanun aydınlatma metni ve çerez politikası.
-- [Kullanım Şartları](https://e-ticeret-sitem.vercel.app/kullanim-kosullari.html): Mesafeli satış ve üyelik şartları.
-- [İletişim](https://e-ticeret-sitem.vercel.app/contact.html): Müşteri destek hattı, e-posta ve Osmaniye Korkut Ata Üniversitesi yerleşkesi.
+- [Anasayfa](https://kruvane.vercel.app/): Kampanyalar, öne çıkan koleksiyonlar ve yeni gelenler.
+- [Ürün Kataloğu / Mağaza](https://kruvane.vercel.app/shop.html): Kategori, fiyat ve özellik filtrelemeli tam ürün listesi.
+- [Hakkımızda](https://kruvane.vercel.app/hakkinda.html): Kruvane şirket hikayesi, vizyon ve misyon ilkeleri.
+- [Sıkça Sorulan Sorular (SSS)](https://kruvane.vercel.app/sss.html): Sipariş, kargo, ödeme ve iade süreçleri hakkında cevaplar.
+- [Yardım & İade Rehberi](https://kruvane.vercel.app/yardim.html): 4 adımlı iade süreci ve kargo takip rehberi.
+- [Gizlilik Politikası ve KVKK](https://kruvane.vercel.app/gizlilik.html): 6698 sayılı kanun aydınlatma metni ve çerez politikası.
+- [Kullanım Şartları](https://kruvane.vercel.app/kullanim-kosullari.html): Mesafeli satış ve üyelik şartları.
+- [İletişim](https://kruvane.vercel.app/contact.html): Müşteri destek hattı, e-posta ve Osmaniye Korkut Ata Üniversitesi yerleşkesi.
 
 ## Ürün Kategorileri
 - **Kadın Elbiseleri:** Abiye, günlük zarif elbiseler, triko ve bluzlar (`/shop.html?category=kadin-elbise`)
@@ -38,4 +38,4 @@ Kruvane, yapay zeka ajanlarının ve entegrasyonların okuma yapabilmesi için t
 
 ## Gelişmiş Bilgi
 Daha detaylı API modelleri, veri şemaları ve entegrasyon kuralları için:
-- [Genişletilmiş Doküman (llms-full.txt)](https://e-ticeret-sitem.vercel.app/llms-full.txt)
+- [Genişletilmiş Doküman (llms-full.txt)](https://kruvane.vercel.app/llms-full.txt)

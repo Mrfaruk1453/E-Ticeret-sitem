@@ -51,5 +51,5 @@ Allow: /
 Disallow: /admin
 
 # Sitemap ve LLM Dokümantasyonu
-Sitemap: https://e-ticeret-sitem.vercel.app/sitemap.xml
-# LLMs.txt Standard: https://e-ticeret-sitem.vercel.app/llms.txt
+Sitemap: https://kruvane.vercel.app/sitemap.xml
+# LLMs.txt Standard: https://kruvane.vercel.app/llms.txt
