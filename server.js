@@ -155,6 +155,7 @@ app.get(['/sitemap.xml', '/sitemap'], (req, res) => {
     const staticPages = [
       { path: '/', priority: '1.0', changefreq: 'daily' },
       { path: '/shop.html', priority: '0.9', changefreq: 'daily' },
+      { path: '/siparis-takip.html', priority: '0.7', changefreq: 'monthly' },
       { path: '/hakkinda.html', priority: '0.6', changefreq: 'monthly' },
       { path: '/contact.html', priority: '0.6', changefreq: 'monthly' },
       { path: '/sss.html', priority: '0.6', changefreq: 'monthly' },
@@ -217,6 +218,7 @@ app.get(['/shop', '/magaza'], (req, res) => res.sendFile(path.join(__dirname, 'p
 app.get(['/cart', '/sepet'], (req, res) => res.sendFile(path.join(__dirname, 'public', 'cart.html')));
 app.get(['/checkout', '/odeme'], (req, res) => res.sendFile(path.join(__dirname, 'public', 'checkout.html')));
 app.get(['/contact', '/iletisim'], (req, res) => res.sendFile(path.join(__dirname, 'public', 'contact.html')));
+app.get(['/siparis-takip', '/track'], (req, res) => res.sendFile(path.join(__dirname, 'public', 'siparis-takip.html')));
 app.get(['/hakkinda', '/about'], (req, res) => res.sendFile(path.join(__dirname, 'public', 'hakkinda.html')));
 app.get(['/sss', '/faq'], (req, res) => res.sendFile(path.join(__dirname, 'public', 'sss.html')));
 app.get(['/yardim', '/help'], (req, res) => res.sendFile(path.join(__dirname, 'public', 'yardim.html')));

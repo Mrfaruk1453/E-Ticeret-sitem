@@ -626,7 +626,6 @@ document.addEventListener('DOMContentLoaded', () => {
   // Profesyonel E-Ticaret Modüllerini Başlat
   initTopbarQuickActions();
   updateWishlistBadge();
-  initWhatsAppButton();
   initRecaptchaWidgets();
 });
 
@@ -714,13 +713,12 @@ function initTopbarQuickActions() {
   const parent = topbarCartBtn.parentElement;
   if (parent.querySelector('.btn-order-track-trigger')) return;
 
-  const trackBtn = document.createElement('button');
-  trackBtn.type = 'button';
+  const trackBtn = document.createElement('a');
+  trackBtn.href = '/siparis-takip.html';
   trackBtn.className = 'btn btn-sm btn-outline-dark font-weight-bold mr-2 btn-order-track-trigger';
   trackBtn.style.borderRadius = '6px';
   trackBtn.innerHTML = '<i class="fa fa-truck mr-1 text-primary"></i><span class="d-none d-sm-inline">Sipariş Takip</span>';
   trackBtn.title = 'Sipariş Durumunu Sorgula';
-  trackBtn.onclick = openOrderTrackModal;
 
   const wishBtn = document.createElement('button');
   wishBtn.type = 'button';
@@ -895,93 +893,8 @@ function initLiveSearchAutocomplete(form) {
 }
 
 /* ==========================================================================
-   Sipariş Takip Modalı ("Siparişim Nerede?")
+   Sipariş Takip Sayfası Yönlendirmesi
    ========================================================================== */
 function openOrderTrackModal() {
-  let modal = document.getElementById('order-track-modal');
-  if (!modal) {
-    modal = document.createElement('div');
-    modal.id = 'order-track-modal';
-    modal.className = 'custom-modal-backdrop';
-    modal.innerHTML = `
-      <div class="custom-modal-card">
-        <div class="d-flex justify-content-between align-items-center border-bottom pb-3 mb-3">
-          <h5 class="m-0 font-weight-bold"><i class="fa fa-shipping-fast text-primary mr-2"></i>Sipariş Takip Sorgulama</h5>
-          <button type="button" class="close" onclick="closeOrderTrackModal()">&times;</button>
-        </div>
-        <p class="small text-muted mb-3">Sipariş numaranızı girerek kargo ve hazırlık durumunu anlık olarak takip edebilirsiniz.</p>
-        <form id="order-track-form">
-          <div class="input-group mb-3">
-            <input type="text" id="order-track-input" class="form-control font-weight-bold" placeholder="Örn: ORD-123456-ABCD" required>
-            <div class="input-group-append">
-              <button type="submit" class="btn btn-primary font-weight-bold px-4">Sorgula</button>
-            </div>
-          </div>
-        </form>
-        <div id="recent-local-orders-box"></div>
-      </div>
-    `;
-    modal.addEventListener('click', (e) => {
-      if (e.target === modal) closeOrderTrackModal();
-    });
-    document.body.appendChild(modal);
-
-    document.getElementById('order-track-form').addEventListener('submit', (e) => {
-      e.preventDefault();
-      const val = document.getElementById('order-track-input').value.trim();
-      if (val) {
-        window.location.href = `/order-success.html?order=${encodeURIComponent(val)}`;
-      }
-    });
-  }
-
-  // Son siparişleri listele
-  const recentBox = document.getElementById('recent-local-orders-box');
-  if (recentBox) {
-    try {
-      const orders = JSON.parse(localStorage.getItem('multishop_user_orders') || '[]');
-      if (orders.length > 0) {
-        recentBox.innerHTML = `
-          <div class="border-top pt-3 mt-2">
-            <div class="small font-weight-bold text-dark mb-2">Bu Tarayıcıdaki Son Siparişleriniz:</div>
-            <div class="list-group list-group-flush">
-              ${orders.slice(0, 3).map(o => `
-                <a href="/order-success.html?order=${encodeURIComponent(o.order_number)}" class="list-group-item list-group-item-action px-2 py-2 d-flex justify-content-between align-items-center small">
-                  <span><strong>${o.order_number}</strong></span>
-                  <span class="badge badge-primary">${formatMoney(o.total_cents || 0)}</span>
-                </a>
-              `).join('')}
-            </div>
-          </div>
-        `;
-      } else {
-        recentBox.innerHTML = '';
-      }
-    } catch (e) {}
-  }
-
-  modal.classList.add('is-open');
-  setTimeout(() => document.getElementById('order-track-input')?.focus(), 100);
-}
-
-function closeOrderTrackModal() {
-  document.getElementById('order-track-modal')?.classList.remove('is-open');
-}
-
-/* ==========================================================================
-   WhatsApp Hızlı Destek Butonu
-   ========================================================================== */
-function initWhatsAppButton() {
-  if (window.location.pathname.includes('admin')) return;
-  if (document.getElementById('whatsapp-float-btn')) return;
-
-  const wa = document.createElement('a');
-  wa.id = 'whatsapp-float-btn';
-  wa.href = 'https://wa.me/905513514680?text=Merhaba%2C%20MultiShop%20%C3%BCr%C3%BCnleri%20hakk%C4%B1nda%20bilgi%20almak%20istiyorum.';
-  wa.target = '_blank';
-  wa.rel = 'noopener noreferrer';
-  wa.title = 'WhatsApp Canlı Destek';
-  wa.setAttribute('aria-label', 'WhatsApp Canlı Destek');
-  wa.innerHTML = '<i class="fab fa-whatsapp"></i>';
-  document.body.appendChild(wa);
+  window.location.href = '/siparis-takip.html';
 }

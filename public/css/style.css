@@ -10945,31 +10945,6 @@ textarea:focus-visible {
   transform: translateY(0);
 }
 
-/* WhatsApp Floating Support Button */
-#whatsapp-float-btn {
-  position: fixed;
-  bottom: 84px;
-  right: 28px;
-  width: 48px;
-  height: 48px;
-  border-radius: 50%;
-  background: #25D366;
-  color: #FFFFFF;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 26px;
-  box-shadow: 0 6px 18px rgba(37, 211, 102, 0.4);
-  z-index: 9990;
-  text-decoration: none;
-  transition: transform 0.2s ease, box-shadow 0.2s ease;
-}
-#whatsapp-float-btn:hover {
-  transform: translateY(-3px) scale(1.06);
-  box-shadow: 0 10px 24px rgba(37, 211, 102, 0.55);
-  color: #FFFFFF;
-}
-
 /* reCAPTCHA v2 Container */
 .recaptcha-box-wrap {
   padding: 12px;
