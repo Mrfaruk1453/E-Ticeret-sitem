@@ -1,21 +1,20 @@
-const { db } = require('../config/database');
+const { getAll, getOne } = require('../config/database');
 
 /**
  * Returns all active categories with product counts
  */
-function getCategories() {
-  return db.prepare(`
+async function getCategories() {
+  return getAll(`
     SELECT c.*, COUNT(p.id) AS product_count
     FROM categories c
     LEFT JOIN products p ON p.category_id = c.id
     GROUP BY c.id
     ORDER BY c.sort_order ASC, c.name ASC
-  `).all();
+  `);
 }
 
 /**
- * Generates search term variants to handle Turkish ASCII/UTF-8 character matching in SQLite.
- * SQLite's default LIKE is ASCII-only case insensitive and cannot match 'i' with 'ı' or 'İ' with 'I'.
+ * Generates search term variants to handle Turkish ASCII/UTF-8 character matching (i/ı, İ/I, ş/s, etc.).
  */
 function buildSearchVariants(term) {
   const variations = new Set();
@@ -84,13 +83,13 @@ function buildSearchVariants(term) {
   variations.add(withDottedI);
   variations.add(withDottedI.charAt(0).toUpperCase() + withDottedI.slice(1));
 
-  return Array.from(variations).filter(v => v && v.length > 0);
+  return Array.from(variations).filter((v) => v && v.length > 0);
 }
 
 /**
  * Filtered product catalog with search, price range, variants, sorting & pagination
  */
-function getProducts(options = {}) {
+async function getProducts(options = {}) {
   const {
     category,
     search,
@@ -103,67 +102,79 @@ function getProducts(options = {}) {
     limit = 9
   } = options;
 
-  let whereClauses = ['1=1'];
-  let params = [];
+  const whereClauses = ['1=1'];
+  const params = [];
+  const addParam = (val) => {
+    params.push(val);
+    return `$${params.length}`;
+  };
 
   if (category) {
-    whereClauses.push('(c.slug = ? OR c.id = ?)');
-    params.push(category, category);
+    const catStr = String(category).trim();
+    if (/^\d+$/.test(catStr)) {
+      const pSlug = addParam(catStr);
+      const pId = addParam(parseInt(catStr, 10));
+      whereClauses.push(`(c.slug = ${pSlug} OR c.id = ${pId})`);
+    } else {
+      const pSlug = addParam(catStr);
+      whereClauses.push(`c.slug = ${pSlug}`);
+    }
   }
 
   if (search && search.trim() !== '') {
     const variants = buildSearchVariants(search);
-    const searchConditions = variants.map(() => '(p.name LIKE ? OR p.description LIKE ?)').join(' OR ');
-    whereClauses.push(`(${searchConditions})`);
+    const searchConditions = [];
     for (const v of variants) {
-      params.push(`%${v}%`, `%${v}%`);
+      const p = addParam(`%${v}%`);
+      searchConditions.push(`(p.name ILIKE ${p} OR p.description ILIKE ${p})`);
+    }
+    if (searchConditions.length > 0) {
+      whereClauses.push(`(${searchConditions.join(' OR ')})`);
     }
   }
 
   if (minPriceCents !== undefined && minPriceCents !== null && minPriceCents !== '') {
-    whereClauses.push('p.base_price_cents >= ?');
-    params.push(Number(minPriceCents));
+    const p = addParam(Number(minPriceCents));
+    whereClauses.push(`p.base_price_cents >= ${p}`);
   }
 
   if (maxPriceCents !== undefined && maxPriceCents !== null && maxPriceCents !== '') {
-    whereClauses.push('p.base_price_cents <= ?');
-    params.push(Number(maxPriceCents));
+    const p = addParam(Number(maxPriceCents));
+    whereClauses.push(`p.base_price_cents <= ${p}`);
   }
 
   if (color && color !== 'all') {
+    const p = addParam(color);
     whereClauses.push(`EXISTS (
-      SELECT 1 FROM product_variants pv 
-      WHERE pv.product_id = p.id AND LOWER(pv.color) = LOWER(?)
+      SELECT 1 FROM product_variants pv
+      WHERE pv.product_id = p.id AND LOWER(pv.color) = LOWER(${p})
     )`);
-    params.push(color);
   }
 
   if (size && size !== 'all') {
+    const p = addParam(size);
     whereClauses.push(`EXISTS (
-      SELECT 1 FROM product_variants pv 
-      WHERE pv.product_id = p.id AND LOWER(pv.size) = LOWER(?)
+      SELECT 1 FROM product_variants pv
+      WHERE pv.product_id = p.id AND LOWER(pv.size) = LOWER(${p})
     )`);
-    params.push(size);
   }
 
   const whereSql = whereClauses.join(' AND ');
 
   // Count total matching products
   const countSql = `
-    SELECT COUNT(DISTINCT p.id) as total
+    SELECT COUNT(DISTINCT p.id) AS total
     FROM products p
     LEFT JOIN categories c ON p.category_id = c.id
     WHERE ${whereSql}
   `;
-  const countRow = db.prepare(countSql).get(...params);
-  const total = countRow ? countRow.total : 0;
 
   // Sorting
-  let orderSql = 'p.created_at DESC';
+  let orderSql = 'p.created_at DESC, p.id DESC';
   if (sort === 'price-asc') {
-    orderSql = 'p.base_price_cents ASC';
+    orderSql = 'p.base_price_cents ASC, p.id ASC';
   } else if (sort === 'price-desc') {
-    orderSql = 'p.base_price_cents DESC';
+    orderSql = 'p.base_price_cents DESC, p.id DESC';
   } else if (sort === 'rating') {
     orderSql = 'p.rating DESC, p.review_count DESC';
   } else if (sort === 'popular') {
@@ -174,30 +185,60 @@ function getProducts(options = {}) {
   const itemsPerPage = Math.max(1, parseInt(limit, 10) || 9);
   const offset = (currentPage - 1) * itemsPerPage;
 
+  const dataParams = [...params, itemsPerPage, offset];
+  const limitPlaceholder = `$${params.length + 1}`;
+  const offsetPlaceholder = `$${params.length + 2}`;
+
   const dataSql = `
-    SELECT 
+    SELECT
       p.*,
-      c.name as category_name,
-      c.slug as category_slug,
-      (SELECT SUM(stock) FROM product_variants WHERE product_id = p.id) as total_stock,
-      (SELECT COUNT(*) FROM product_variants WHERE product_id = p.id) as variant_count
+      c.name AS category_name,
+      c.slug AS category_slug,
+      COALESCE((SELECT SUM(stock) FROM product_variants WHERE product_id = p.id), 0) AS total_stock,
+      (SELECT COUNT(*) FROM product_variants WHERE product_id = p.id) AS variant_count
     FROM products p
     LEFT JOIN categories c ON p.category_id = c.id
     WHERE ${whereSql}
     ORDER BY ${orderSql}
-    LIMIT ? OFFSET ?
+    LIMIT ${limitPlaceholder} OFFSET ${offsetPlaceholder}
   `;
 
-  const products = db.prepare(dataSql).all(...params, itemsPerPage, offset);
+  const [countRow, products] = await Promise.all([
+    getOne(countSql, params),
+    getAll(dataSql, dataParams)
+  ]);
 
-  // Attach available colors and sizes for each product
-  for (const product of products) {
-    product.variants = db.prepare(`
-      SELECT id, sku, size, color, stock, price_cents
-      FROM product_variants
-      WHERE product_id = ?
-      ORDER BY id ASC
-    `).all(product.id);
+  const total = countRow ? countRow.total : 0;
+
+  // Batch-load variants in 1 query (no N+1)
+  if (products.length > 0) {
+    const productIds = products.map((p) => p.id);
+    const allVariants = await getAll(
+      `SELECT id, product_id, sku, size, color, stock, price_cents
+       FROM product_variants
+       WHERE product_id = ANY($1::int[])
+       ORDER BY id ASC`,
+      [productIds]
+    );
+
+    const variantsByProduct = new Map();
+    for (const v of allVariants) {
+      if (!variantsByProduct.has(v.product_id)) {
+        variantsByProduct.set(v.product_id, []);
+      }
+      variantsByProduct.get(v.product_id).push({
+        id: v.id,
+        sku: v.sku,
+        size: v.size,
+        color: v.color,
+        stock: v.stock,
+        price_cents: v.price_cents
+      });
+    }
+
+    for (const product of products) {
+      product.variants = variantsByProduct.get(product.id) || [];
+    }
   }
 
   return {
@@ -214,34 +255,38 @@ function getProducts(options = {}) {
 /**
  * Gets a single product by ID or Slug with all variants
  */
-function getProductBySlugOrId(identifier) {
-  const isNumeric = !isNaN(identifier);
-  const sql = isNumeric 
-    ? 'SELECT p.*, c.name as category_name, c.slug as category_slug FROM products p LEFT JOIN categories c ON p.category_id = c.id WHERE p.id = ?'
-    : 'SELECT p.*, c.name as category_name, c.slug as category_slug FROM products p LEFT JOIN categories c ON p.category_id = c.id WHERE p.slug = ?';
-  
-  const product = db.prepare(sql).get(identifier);
+async function getProductBySlugOrId(identifier) {
+  const idStr = String(identifier).trim();
+  const isNumeric = /^\d+$/.test(idStr);
+  const sql = isNumeric
+    ? 'SELECT p.*, c.name AS category_name, c.slug AS category_slug FROM products p LEFT JOIN categories c ON p.category_id = c.id WHERE p.id = $1'
+    : 'SELECT p.*, c.name AS category_name, c.slug AS category_slug FROM products p LEFT JOIN categories c ON p.category_id = c.id WHERE p.slug = $1';
+
+  const product = await getOne(sql, [isNumeric ? parseInt(idStr, 10) : idStr]);
   if (!product) return null;
 
-  product.variants = db.prepare(`
-    SELECT id, sku, size, color, stock, price_cents
-    FROM product_variants
-    WHERE product_id = ?
-    ORDER BY id ASC
-  `).all(product.id);
+  const [variants, relatedProducts] = await Promise.all([
+    getAll(
+      `SELECT id, sku, size, color, stock, price_cents
+       FROM product_variants
+       WHERE product_id = $1
+       ORDER BY id ASC`,
+      [product.id]
+    ),
+    getAll(
+      `SELECT id, name, slug, base_price_cents, image, rating, review_count
+       FROM products
+       WHERE category_id = $1 AND id != $2
+       LIMIT 4`,
+      [product.category_id, product.id]
+    )
+  ]);
 
-  // Extract distinct sizes & colors
-  product.available_sizes = [...new Set(product.variants.map(v => v.size))];
-  product.available_colors = [...new Set(product.variants.map(v => v.color))];
-  product.total_stock = product.variants.reduce((acc, v) => acc + v.stock, 0);
-
-  // Related products in same category
-  product.related_products = db.prepare(`
-    SELECT id, name, slug, base_price_cents, image, rating, review_count
-    FROM products
-    WHERE category_id = ? AND id != ?
-    LIMIT 4
-  `).all(product.category_id, product.id);
+  product.variants = variants;
+  product.available_sizes = [...new Set(variants.map((v) => v.size))];
+  product.available_colors = [...new Set(variants.map((v) => v.color))];
+  product.total_stock = variants.reduce((acc, v) => acc + v.stock, 0);
+  product.related_products = relatedProducts;
 
   return product;
 }
@@ -249,29 +294,30 @@ function getProductBySlugOrId(identifier) {
 /**
  * Returns featured and recent products for homepage
  */
-function getHomeProducts() {
-  const featured = db.prepare(`
-    SELECT p.*, c.name as category_name,
-      (SELECT SUM(stock) FROM product_variants WHERE product_id = p.id) as total_stock,
-      (SELECT id FROM product_variants WHERE product_id = p.id AND stock > 0 ORDER BY id ASC LIMIT 1) as default_variant_id,
-      (SELECT COUNT(DISTINCT color) FROM product_variants WHERE product_id = p.id) as color_count
-    FROM products p
-    LEFT JOIN categories c ON p.category_id = c.id
-    WHERE p.is_featured = 1
-    ORDER BY p.id ASC
-    LIMIT 8
-  `).all();
-
-  const recent = db.prepare(`
-    SELECT p.*, c.name as category_name,
-      (SELECT SUM(stock) FROM product_variants WHERE product_id = p.id) as total_stock,
-      (SELECT id FROM product_variants WHERE product_id = p.id AND stock > 0 ORDER BY id ASC LIMIT 1) as default_variant_id,
-      (SELECT COUNT(DISTINCT color) FROM product_variants WHERE product_id = p.id) as color_count
-    FROM products p
-    LEFT JOIN categories c ON p.category_id = c.id
-    ORDER BY p.created_at DESC
-    LIMIT 8
-  `).all();
+async function getHomeProducts() {
+  const [featured, recent] = await Promise.all([
+    getAll(`
+      SELECT p.*, c.name AS category_name,
+        COALESCE((SELECT SUM(stock) FROM product_variants WHERE product_id = p.id), 0) AS total_stock,
+        (SELECT id FROM product_variants WHERE product_id = p.id AND stock > 0 ORDER BY id ASC LIMIT 1) AS default_variant_id,
+        (SELECT COUNT(DISTINCT color) FROM product_variants WHERE product_id = p.id) AS color_count
+      FROM products p
+      LEFT JOIN categories c ON p.category_id = c.id
+      WHERE p.is_featured = 1
+      ORDER BY p.id ASC
+      LIMIT 8
+    `),
+    getAll(`
+      SELECT p.*, c.name AS category_name,
+        COALESCE((SELECT SUM(stock) FROM product_variants WHERE product_id = p.id), 0) AS total_stock,
+        (SELECT id FROM product_variants WHERE product_id = p.id AND stock > 0 ORDER BY id ASC LIMIT 1) AS default_variant_id,
+        (SELECT COUNT(DISTINCT color) FROM product_variants WHERE product_id = p.id) AS color_count
+      FROM products p
+      LEFT JOIN categories c ON p.category_id = c.id
+      ORDER BY p.created_at DESC, p.id DESC
+      LIMIT 8
+    `)
+  ]);
 
   return { featured, recent };
 }

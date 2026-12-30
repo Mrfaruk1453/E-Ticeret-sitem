@@ -1,18 +1,18 @@
-const { db } = require('../config/database');
+const { getOne } = require('../config/database');
 
 /**
  * Validates a coupon against a given cart subtotal
  * @param {string} code - The coupon code to check
  * @param {number} subtotalCents - Current subtotal in kuruş
- * @returns {object} Validation result and calculated discount
+ * @returns {Promise<object>} Validation result and calculated discount
  */
-function validateCoupon(code, subtotalCents) {
+async function validateCoupon(code, subtotalCents) {
   if (!code || typeof code !== 'string') {
     return { valid: false, message: 'Geçersiz kupon kodu.' };
   }
 
   const cleanCode = code.trim().toUpperCase();
-  const coupon = db.prepare('SELECT * FROM coupons WHERE code = ?').get(cleanCode);
+  const coupon = await getOne('SELECT * FROM coupons WHERE code = $1', [cleanCode]);
 
   if (!coupon) {
     return { valid: false, message: 'Böyle bir kupon kodu bulunamadı.' };
@@ -32,9 +32,9 @@ function validateCoupon(code, subtotalCents) {
   // Check minimum cart amount
   if (subtotalCents < coupon.min_cart_cents) {
     const minTL = (coupon.min_cart_cents / 100).toFixed(2);
-    return { 
-      valid: false, 
-      message: `Bu kupon en az ${minTL} TL tutarındaki sepetlerde geçerlidir.` 
+    return {
+      valid: false,
+      message: `Bu kupon en az ${minTL} TL tutarındaki sepetlerde geçerlidir.`
     };
   }
 

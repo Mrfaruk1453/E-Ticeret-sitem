@@ -1,4 +1,4 @@
-const { db, transaction } = require('../config/database');
+const { getOne, getAll, execute, transaction } = require('../config/database');
 
 const STATUSES = {
   SEPET: 'SEPET',
@@ -34,7 +34,13 @@ function canTransition(fromStatus, toStatus) {
 }
 
 function getForwardPipelinePath(fromStatus, toStatus) {
-  const pipeline = [STATUSES.ODENDI, STATUSES.HAZIRLANIYOR, STATUSES.KARGOLANDI, STATUSES.TESLIM_EDILDI, STATUSES.IADE];
+  const pipeline = [
+    STATUSES.ODENDI,
+    STATUSES.HAZIRLANIYOR,
+    STATUSES.KARGOLANDI,
+    STATUSES.TESLIM_EDILDI,
+    STATUSES.IADE
+  ];
   const fromIdx = pipeline.indexOf(fromStatus);
   const toIdx = pipeline.indexOf(toStatus);
   if (fromIdx !== -1 && toIdx !== -1 && toIdx > fromIdx) {
@@ -43,8 +49,8 @@ function getForwardPipelinePath(fromStatus, toStatus) {
   return null;
 }
 
-function executeSingleTransition(orderId, toStatus, meta = {}) {
-  const order = db.prepare('SELECT * FROM orders WHERE id = ?').get(orderId);
+async function executeSingleTransition(client, orderId, toStatus, meta = {}) {
+  const order = await getOne('SELECT * FROM orders WHERE id = $1 FOR UPDATE', [orderId], client);
   if (!order) {
     throw new Error(`Sipariş bulunamadı (ID: ${orderId})`);
   }
@@ -82,56 +88,77 @@ function executeSingleTransition(orderId, toStatus, meta = {}) {
     }
   }
 
-  const items = db.prepare('SELECT * FROM order_items WHERE order_id = ?').all(orderId);
+  const items = await getAll('SELECT * FROM order_items WHERE order_id = $1 ORDER BY id ASC', [orderId], client);
 
-  // Stock management
+  // Atomic row-locked stock management
   if (toStatus === STATUSES.ODENDI && fromStatus !== STATUSES.ODENDI) {
     for (const item of items) {
-      const variant = db.prepare('SELECT id, stock, sku FROM product_variants WHERE id = ?').get(item.variant_id);
-      if (!variant) throw new Error(`Ürün varyantı bulunamadı (ID: ${item.variant_id})`);
+      const variant = await getOne(
+        'SELECT id, stock, sku FROM product_variants WHERE id = $1 FOR UPDATE',
+        [item.variant_id],
+        client
+      );
+      if (!variant) {
+        throw new Error(`Ürün varyantı bulunamadı (ID: ${item.variant_id})`);
+      }
       if (variant.stock < item.quantity) {
         throw new Error(`Yetersiz stok! Varyant: ${variant.sku}, Kalan stok: ${variant.stock}, İstenen: ${item.quantity}`);
       }
-      const res = db.prepare('UPDATE product_variants SET stock = stock - ? WHERE id = ? AND stock >= ?')
-        .run(item.quantity, item.variant_id, item.quantity);
-      if (res.changes === 0) {
+      const res = await execute(
+        'UPDATE product_variants SET stock = stock - $1 WHERE id = $2 AND stock >= $1',
+        [item.quantity, item.variant_id],
+        client
+      );
+      if (res.rowCount === 0) {
         throw new Error(`Stok düşme işlemi başarısız oldu (Stok tükendi): ${variant.sku}`);
       }
     }
   }
 
-  if ((toStatus === STATUSES.IPTAL || toStatus === STATUSES.IADE) && 
-      (fromStatus === STATUSES.ODENDI || fromStatus === STATUSES.HAZIRLANIYOR || fromStatus === STATUSES.KARGOLANDI || fromStatus === STATUSES.TESLIM_EDILDI)) {
+  if (
+    (toStatus === STATUSES.IPTAL || toStatus === STATUSES.IADE) &&
+    (fromStatus === STATUSES.ODENDI ||
+      fromStatus === STATUSES.HAZIRLANIYOR ||
+      fromStatus === STATUSES.KARGOLANDI ||
+      fromStatus === STATUSES.TESLIM_EDILDI)
+  ) {
     for (const item of items) {
-      db.prepare('UPDATE product_variants SET stock = stock + ? WHERE id = ?')
-        .run(item.quantity, item.variant_id);
+      if (item.variant_id) {
+        await execute(
+          'UPDATE product_variants SET stock = stock + $1 WHERE id = $2',
+          [item.quantity, item.variant_id],
+          client
+        );
+      }
     }
   }
 
-  let updateSql = 'UPDATE orders SET status = ?, updated_at = CURRENT_TIMESTAMP';
   const params = [toStatus];
+  let updateSql = 'UPDATE orders SET status = $1, updated_at = NOW()';
 
   if (meta.tracking_number) {
-    updateSql += ', tracking_number = ?';
     params.push(meta.tracking_number);
+    updateSql += `, tracking_number = $${params.length}`;
   }
   if (toStatus === STATUSES.TESLIM_EDILDI && !order.delivered_at) {
-    updateSql += ', delivered_at = CURRENT_TIMESTAMP';
+    updateSql += ', delivered_at = NOW()';
   }
   if (meta.idempotency_key && !order.idempotency_key) {
-    updateSql += ', idempotency_key = ?';
     params.push(meta.idempotency_key);
+    updateSql += `, idempotency_key = $${params.length}`;
   }
 
-  updateSql += ' WHERE id = ?';
   params.push(orderId);
+  updateSql += ` WHERE id = $${params.length}`;
 
-  db.prepare(updateSql).run(...params);
+  await execute(updateSql, params, client);
 
-  db.prepare(`
-    INSERT INTO order_status_history (order_id, from_status, to_status, note)
-    VALUES (?, ?, ?, ?)
-  `).run(orderId, fromStatus, toStatus, meta.note || null);
+  await execute(
+    `INSERT INTO order_status_history (order_id, from_status, to_status, note)
+     VALUES ($1, $2, $3, $4)`,
+    [orderId, fromStatus, toStatus, meta.note || null],
+    client
+  );
 
   return {
     orderId,
@@ -142,12 +169,11 @@ function executeSingleTransition(orderId, toStatus, meta = {}) {
 }
 
 /**
- * Executes a transition on an order inside an atomic transaction.
- * Automatically catches up forward lifecycle stages if serverless instances desync.
+ * Executes a transition on an order inside an atomic PostgreSQL transaction.
  */
-function transitionOrder(orderId, toStatus, meta = {}) {
-  return transaction(() => {
-    const order = db.prepare('SELECT * FROM orders WHERE id = ?').get(orderId);
+async function transitionOrder(orderId, toStatus, meta = {}) {
+  return transaction(async (client) => {
+    const order = await getOne('SELECT * FROM orders WHERE id = $1 FOR UPDATE', [orderId], client);
     if (!order) {
       throw new Error(`Sipariş bulunamadı (ID: ${orderId})`);
     }
@@ -155,7 +181,7 @@ function transitionOrder(orderId, toStatus, meta = {}) {
     const fromStatus = order.status;
 
     if (canTransition(fromStatus, toStatus)) {
-      return executeSingleTransition(orderId, toStatus, meta);
+      return executeSingleTransition(client, orderId, toStatus, meta);
     }
 
     const forwardPath = getForwardPipelinePath(fromStatus, toStatus);
@@ -169,7 +195,7 @@ function transitionOrder(orderId, toStatus, meta = {}) {
             stepMeta.tracking_number = `TRK-${order.order_number ? order.order_number.replace('ORD-', '') : Date.now().toString().slice(-6)}`;
           }
         }
-        lastResult = executeSingleTransition(orderId, step, stepMeta);
+        lastResult = await executeSingleTransition(client, orderId, step, stepMeta);
       }
       return lastResult;
     }

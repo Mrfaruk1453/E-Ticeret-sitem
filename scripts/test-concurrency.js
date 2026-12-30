@@ -1,4 +1,5 @@
-const { db, transaction } = require('../src/config/database');
+require('dotenv').config();
+const { getOne, getAll, execute, transaction, closePool } = require('../src/config/database');
 const { initSchema } = require('../src/db/schema');
 const { checkoutOrder } = require('../src/services/orderService');
 const { addToCart } = require('../src/services/cartService');
@@ -9,45 +10,47 @@ async function runConcurrencyTest() {
   console.log('  Osmaniye Korkut Ata Üniversitesi - Bilgisayar Programcılığı   ');
   console.log('================================================================\n');
 
-  initSchema();
+  await initSchema();
 
   // 1. Create a dedicated test product and a variant with EXACTLY 1 stock
   console.log('1. Test Ürünü Hazırlanıyor:');
   const testSku = `CONCURRENCY-TEST-${Date.now()}`;
   let testVariantId = null;
   let testProductId = null;
+  const sessionUserA = `session-user-a-${Date.now()}`;
+  const sessionUserB = `session-user-b-${Date.now()}`;
 
-  transaction(() => {
-    // Find available category
-    const cat = db.prepare("SELECT id FROM categories LIMIT 1").get();
+  await transaction(async (client) => {
+    const cat = await getOne('SELECT id FROM categories LIMIT 1', [], client);
     const catId = cat ? cat.id : null;
 
-    const prodRes = db.prepare(`
-      INSERT INTO products (category_id, name, slug, description, base_price_cents, is_featured, is_recent)
-      VALUES (?, ?, ?, ?, ?, 0, 0)
-    `).run(catId, 'Kritik Stok Yarış Testi Ürünü', `kritik-stok-${Date.now()}`, 'Eşzamanlılık testi için özel stok', 10000);
+    const prodRes = await getOne(
+      `INSERT INTO products (category_id, name, slug, description, base_price_cents, is_featured, is_recent)
+       VALUES ($1, $2, $3, $4, $5, 0, 0)
+       RETURNING id`,
+      [catId, 'Kritik Stok Yarış Testi Ürünü', `kritik-stok-${Date.now()}`, 'Eşzamanlılık testi için özel stok', 10000],
+      client
+    );
 
-    const varRes = db.prepare(`
-      INSERT INTO product_variants (product_id, sku, size, color, stock, price_cents)
-      VALUES (?, ?, ?, ?, ?, ?)
-    `).run(prodRes.lastInsertRowid, testSku, 'M', 'Siyah', 1, 10000); // STOK: SADECE 1 ADET!
+    const varRes = await getOne(
+      `INSERT INTO product_variants (product_id, sku, size, color, stock, price_cents)
+       VALUES ($1, $2, $3, $4, $5, $6)
+       RETURNING id`,
+      [prodRes.id, testSku, 'M', 'Siyah', 1, 10000],
+      client
+    );
 
-    testVariantId = varRes.lastInsertRowid;
-    testProductId = prodRes.lastInsertRowid;
+    testVariantId = varRes.id;
+    testProductId = prodRes.id;
   });
 
   try {
-    const initialStock = db.prepare('SELECT stock FROM product_variants WHERE id = ?').get(testVariantId).stock;
+    const initialRow = await getOne('SELECT stock FROM product_variants WHERE id = $1', [testVariantId]);
     console.log(`   - Ürün varyantı oluşturuldu. SKU: ${testSku}`);
-    console.log(`   - Başlangıç Stok Adedi: ${initialStock} (Yalnızca 1 adet son ürün!)`);
+    console.log(`   - Başlangıç Stok Adedi: ${initialRow.stock} (Yalnızca 1 adet son ürün!)`);
 
-    // 2. Prepare two different customers with separate sessions
-    const sessionUserA = `session-user-a-${Date.now()}`;
-    const sessionUserB = `session-user-b-${Date.now()}`;
-
-    // Both users add the last item to their cart
-    addToCart(sessionUserA, testVariantId, 1);
-    addToCart(sessionUserB, testVariantId, 1);
+    await addToCart(sessionUserA, testVariantId, 1);
+    await addToCart(sessionUserB, testVariantId, 1);
     console.log('   - İki farklı müşteri (Müşteri A ve Müşteri B) son 1 ürünü sepetine ekledi.\n');
 
     console.log('2. Eşzamanlı İstekler Başlatılıyor:');
@@ -75,7 +78,6 @@ async function runConcurrencyTest() {
       cardCvv: '123'
     };
 
-    // Launch both checkout requests concurrently
     const startTime = Date.now();
     const results = await Promise.allSettled([
       checkoutOrder(sessionUserA, checkoutPayloadA),
@@ -85,7 +87,6 @@ async function runConcurrencyTest() {
 
     console.log(`   - İstekler tamamlandı (${duration} ms).\n`);
 
-    // 3. Analyze results
     console.log('3. Test Sonuçlarının İncelenmesi:');
     let successCount = 0;
     let failCount = 0;
@@ -106,8 +107,7 @@ async function runConcurrencyTest() {
       }
     });
 
-    // 4. Verify Database Integrity
-    const finalVariant = db.prepare('SELECT stock FROM product_variants WHERE id = ?').get(testVariantId);
+    const finalVariant = await getOne('SELECT stock FROM product_variants WHERE id = $1', [testVariantId]);
     console.log('\n4. Veritabanı ve Stok Sağlama Denetimi:');
     console.log(`   - Son Stok Değeri: ${finalVariant.stock}`);
 
@@ -116,35 +116,31 @@ async function runConcurrencyTest() {
       console.log('  TEST BAŞARILI! (PASSED)');
       console.log('  1. Tek bir sipariş onaylandı, diğeri stok yetersizliği nedeniyle güvenle engellendi.');
       console.log('  2. Stok eksiye düşmedi (Son Stok: 0).');
-      console.log('  3. Veritabanı atomik satır/işlem kilitleme kuralı tam olarak sağlandı.');
+      console.log('  3. PostgreSQL FOR UPDATE satır kilitleme kuralı tam olarak sağlandı.');
       console.log('================================================================\n');
     } else {
       console.error('\n⚠️ TEST BAŞARISIZ: Stok bütünlüğü bozuldu!');
-      process.exit(1);
+      process.exitCode = 1;
     }
   } finally {
-    // 5. Test Verilerini Canlı Katalogdan Temizleme
     try {
       if (testProductId) {
-        const orders = db.prepare('SELECT DISTINCT order_id FROM order_items WHERE product_id = ?').all(testProductId);
+        const orders = await getAll('SELECT DISTINCT order_id FROM order_items WHERE product_id = $1', [testProductId]);
         for (const o of orders) {
-          db.prepare('DELETE FROM order_status_history WHERE order_id = ?').run(o.order_id);
-          db.prepare('DELETE FROM payments WHERE order_id = ?').run(o.order_id);
-          db.prepare('DELETE FROM order_items WHERE order_id = ?').run(o.order_id);
-          db.prepare('DELETE FROM orders WHERE id = ?').run(o.order_id);
+          await execute('DELETE FROM orders WHERE id = $1', [o.order_id]);
         }
-        db.prepare('DELETE FROM cart_items WHERE variant_id = ?').run(testVariantId);
-        db.prepare('DELETE FROM product_variants WHERE product_id = ?').run(testProductId);
-        db.prepare('DELETE FROM products WHERE id = ?').run(testProductId);
+        await execute('DELETE FROM carts WHERE session_token IN ($1, $2)', [sessionUserA, sessionUserB]);
+        await execute('DELETE FROM products WHERE id = $1', [testProductId]);
       }
     } catch (cleanErr) {
       console.warn('Test temizleme uyarısı:', cleanErr.message);
     }
+    await closePool();
   }
 }
 
 if (require.main === module) {
-  runConcurrencyTest().catch(err => {
+  runConcurrencyTest().catch((err) => {
     console.error('Test hatası:', err);
     process.exit(1);
   });

@@ -5,7 +5,7 @@ const cors = require('cors');
 const path = require('path');
 const crypto = require('crypto');
 
-const { initSchema } = require('./src/db/schema');
+const { getAll } = require('./src/config/database');
 const catalogRoutes = require('./src/routes/catalogRoutes');
 const cartRoutes = require('./src/routes/cartRoutes');
 const checkoutRoutes = require('./src/routes/checkoutRoutes');
@@ -16,8 +16,7 @@ const recaptchaService = require('./src/services/recaptchaService');
 const app = express();
 const PORT = process.env.PORT || 3000;
 
-// Initialize database schema
-initSchema();
+// Database is hosted on Supabase PostgreSQL (connected via pg Pool)
 
 // Middlewares
 app.use(cors());
@@ -125,6 +124,7 @@ app.use((req, res, next) => {
     res.cookie(COOKIE_NAME, token, {
       httpOnly: true,
       sameSite: 'lax',
+      secure: process.env.NODE_ENV === 'production' || req.secure || req.headers['x-forwarded-proto'] === 'https',
       maxAge: 30 * 24 * 60 * 60 * 1000 // 30 days
     });
   }
@@ -140,14 +140,15 @@ app.use('/api/orders', orderRoutes);
 app.use('/api/admin', adminRoutes);
 
 // Dynamic XML Sitemap for Technical SEO
-app.get(['/sitemap.xml', '/sitemap'], (req, res) => {
+app.get(['/sitemap.xml', '/sitemap'], async (req, res) => {
   try {
-    const { db } = require('./src/config/database');
-    const baseUrl = 'https://e-ticeret-sitem.vercel.app';
+    const baseUrl = 'https://kruvane.vercel.app';
     const today = new Date().toISOString().split('T')[0];
 
-    const categories = db.prepare('SELECT slug FROM categories').all();
-    const products = db.prepare('SELECT slug FROM products').all();
+    const [categories, products] = await Promise.all([
+      getAll('SELECT slug FROM categories'),
+      getAll('SELECT slug FROM products')
+    ]);
 
     let xml = '<?xml version="1.0" encoding="UTF-8"?>\n';
     xml += '<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n';

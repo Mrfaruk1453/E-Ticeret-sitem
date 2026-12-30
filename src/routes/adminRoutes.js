@@ -3,7 +3,7 @@ const router = express.Router();
 const crypto = require('crypto');
 const orderService = require('../services/orderService');
 const { transitionOrder, STATUSES, PERMITTED_TRANSITIONS } = require('../services/stateMachine');
-const { db } = require('../config/database');
+const { getOne, getAll, execute } = require('../config/database');
 
 // Admin Credentials requested by the user
 const ADMIN_USERNAME = process.env.ADMIN_USERNAME || 'Mrfaruk46';
@@ -26,21 +26,21 @@ function verifyAdminToken(token) {
     if (parts.length !== 3) return false;
     const [username, timestampStr, signature] = parts;
     const timestamp = parseInt(timestampStr, 10);
-    
+
     // Check age (24 hours validity)
     if (isNaN(timestamp) || Date.now() - timestamp > 24 * 60 * 60 * 1000) {
       return false;
     }
-    
+
     // Check username
     if (username !== ADMIN_USERNAME) {
       return false;
     }
-    
+
     // Check HMAC signature
     const expectedPayload = `${username}:${timestamp}`;
     const expectedSignature = crypto.createHmac('sha256', ADMIN_SECRET).update(expectedPayload).digest('hex');
-    
+
     if (signature.length !== expectedSignature.length) return false;
     return crypto.timingSafeEqual(Buffer.from(signature), Buffer.from(expectedSignature));
   } catch (e) {
@@ -73,7 +73,7 @@ function requireAdminAuth(req, res, next) {
 // 1. Admin Login Endpoint
 router.post('/login', (req, res) => {
   const { username, password } = req.body;
-  
+
   if (username === ADMIN_USERNAME && password === ADMIN_PASSWORD) {
     const sessionToken = generateAdminToken(username);
 
@@ -114,27 +114,22 @@ router.get('/auth-status', (req, res) => {
 // Protected routes below
 router.use(requireAdminAuth);
 
-// Combined fast dashboard endpoint (orders + stats + inventory in 1 request)
-router.get('/dashboard', (req, res) => {
+// Combined fast dashboard endpoint (orders + stats + inventory in 1 request, parallelized)
+router.get('/dashboard', async (req, res) => {
   try {
-    const orders = orderService.getAllOrders();
-    const inventory = orderService.getInventoryStatus();
-
-    const orderStats = db.prepare(`
-      SELECT status, COUNT(*) as count
-      FROM orders
-      GROUP BY status
-    `).all();
-
-    const revenueRow = db.prepare(`
-      SELECT SUM(total_cents) as total_revenue_cents
-      FROM orders
-      WHERE status IN ('ODENDI', 'HAZIRLANIYOR', 'KARGOLANDI', 'TESLIM_EDILDI')
-    `).get();
-
-    const productCount = db.prepare('SELECT COUNT(*) as count FROM products').get().count;
-    const variantCount = db.prepare('SELECT COUNT(*) as count FROM product_variants').get().count;
-    const lowStockCount = db.prepare('SELECT COUNT(*) as count FROM product_variants WHERE stock <= 2').get().count;
+    const [orders, inventory, orderStats, revenueRow, productRow, variantRow, lowStockRow] = await Promise.all([
+      orderService.getAllOrders(),
+      orderService.getInventoryStatus(),
+      getAll('SELECT status, COUNT(*) AS count FROM orders GROUP BY status'),
+      getOne(`
+        SELECT COALESCE(SUM(total_cents), 0) AS total_revenue_cents
+        FROM orders
+        WHERE status IN ('ODENDI', 'HAZIRLANIYOR', 'KARGOLANDI', 'TESLIM_EDILDI')
+      `),
+      getOne('SELECT COUNT(*) AS count FROM products'),
+      getOne('SELECT COUNT(*) AS count FROM product_variants'),
+      getOne('SELECT COUNT(*) AS count FROM product_variants WHERE stock <= 2')
+    ]);
 
     res.json({
       success: true,
@@ -145,9 +140,9 @@ router.get('/dashboard', (req, res) => {
       stats: {
         orderStats,
         totalRevenueCents: revenueRow ? revenueRow.total_revenue_cents || 0 : 0,
-        productCount,
-        variantCount,
-        lowStockCount
+        productCount: productRow ? productRow.count : 0,
+        variantCount: variantRow ? variantRow.count : 0,
+        lowStockCount: lowStockRow ? lowStockRow.count : 0
       }
     });
   } catch (err) {
@@ -156,59 +151,56 @@ router.get('/dashboard', (req, res) => {
 });
 
 // List all orders
-router.get('/orders', (req, res) => {
+router.get('/orders', async (req, res) => {
   try {
-    const orders = orderService.getAllOrders();
+    const orders = await orderService.getAllOrders();
     res.json({ success: true, orders, statuses: STATUSES, transitions: PERMITTED_TRANSITIONS });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }
 });
 
-// Admin orders sync (Vercel serverless consistency)
-router.post('/orders/sync', (req, res) => {
+// Admin orders sync (kept for backward compatibility with admin UI; PostgreSQL is shared across all devices)
+router.post('/orders/sync', async (req, res) => {
   try {
     const { orders } = req.body;
     if (Array.isArray(orders)) {
       for (const order of orders) {
         if (!order || !order.order_number) continue;
-        const existing = db.prepare('SELECT id, status FROM orders WHERE order_number = ?').get(order.order_number);
+        const existing = await getOne('SELECT id, status FROM orders WHERE order_number = $1', [order.order_number]);
         if (!existing) {
-          const ins = db.prepare(`
-            INSERT OR REPLACE INTO orders (
-              id, order_number, session_token, status, tracking_number,
+          const inserted = await getOne(
+            `INSERT INTO orders (
+              order_number, session_token, status, tracking_number,
               customer_name, customer_email, customer_phone, shipping_address, shipping_city,
               subtotal_cents, discount_cents, shipping_cents, total_cents, coupon_code,
               idempotency_key, created_at, updated_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-          `).run(
-            order.id || null,
-            order.order_number,
-            order.session_token || 'serverless-sync',
-            order.status || 'ODENDI',
-            order.tracking_number || null,
-            order.customer_name || 'Ömer Faruk Üzer',
-            order.customer_email || 'farukuzer1453@gmail.com',
-            order.customer_phone || '-',
-            order.shipping_address || 'Adres',
-            order.shipping_city || 'Kahramanmaraş',
-            order.subtotal_cents || order.total_cents || 0,
-            order.discount_cents || 0,
-            order.shipping_cents || 0,
-            order.total_cents || 0,
-            order.coupon_code || null,
-            order.idempotency_key || `SYNC-${order.order_number}`,
-            order.created_at || new Date().toISOString(),
-            order.updated_at || new Date().toISOString()
+            ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17)
+            ON CONFLICT (order_number) DO NOTHING
+            RETURNING id`,
+            [
+              order.order_number,
+              order.session_token || 'serverless-sync',
+              order.status || 'ODENDI',
+              order.tracking_number || null,
+              order.customer_name || 'Ömer Faruk Üzer',
+              order.customer_email || 'farukuzer1453@gmail.com',
+              order.customer_phone || '-',
+              order.shipping_address || 'Adres',
+              order.shipping_city || 'Kahramanmaraş',
+              order.subtotal_cents || order.total_cents || 0,
+              order.discount_cents || 0,
+              order.shipping_cents || 0,
+              order.total_cents || 0,
+              order.coupon_code || null,
+              order.idempotency_key || `SYNC-${order.order_number}`,
+              order.created_at || new Date().toISOString(),
+              order.updated_at || new Date().toISOString()
+            ]
           );
 
-          const insertedOrderId = order.id || ins.lastInsertRowid;
-          if (Array.isArray(order.items)) {
-            const itemStmt = db.prepare(`
-              INSERT INTO order_items (
-                order_id, product_id, variant_id, product_name, variant_info, price_cents, quantity, total_cents
-              ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-            `);
+          if (inserted && Array.isArray(order.items)) {
+            const insertedOrderId = inserted.id;
             for (const it of order.items) {
               try {
                 let resolvedVariantId = it.variant_id || null;
@@ -217,7 +209,7 @@ router.post('/orders/sync', (req, res) => {
                 if (!resolvedVariantId && it.variant_info && it.variant_info.includes('SKU:')) {
                   const m = it.variant_info.match(/SKU:\s*([^)]+)/);
                   if (m && m[1]) {
-                    const row = db.prepare('SELECT id, product_id FROM product_variants WHERE sku = ?').get(m[1].trim());
+                    const row = await getOne('SELECT id, product_id FROM product_variants WHERE sku = $1', [m[1].trim()]);
                     if (row) {
                       resolvedVariantId = row.id;
                       resolvedProductId = row.product_id;
@@ -225,57 +217,49 @@ router.post('/orders/sync', (req, res) => {
                   }
                 }
 
-                itemStmt.run(
-                  insertedOrderId,
-                  resolvedProductId || 1,
-                  resolvedVariantId || null,
-                  it.product_name || 'Ürün',
-                  it.variant_info || '',
-                  it.price_cents || 0,
-                  it.quantity || 1,
-                  it.total_cents || (it.price_cents * (it.quantity || 1)) || 0
+                await execute(
+                  `INSERT INTO order_items (
+                    order_id, product_id, variant_id, product_name, variant_info, price_cents, quantity, total_cents
+                  ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+                  [
+                    insertedOrderId,
+                    resolvedProductId || null,
+                    resolvedVariantId || null,
+                    it.product_name || 'Ürün',
+                    it.variant_info || '',
+                    it.price_cents || 0,
+                    it.quantity || 1,
+                    it.total_cents || (it.price_cents * (it.quantity || 1)) || 0
+                  ]
                 );
               } catch (e) {}
             }
-          }
 
-          // Serverless instance inventory synchronization:
-          // ONLY deduct stock for the exact verified variant ID
-          if (['ODENDI', 'HAZIRLANIYOR', 'KARGOLANDI', 'TESLIM_EDILDI'].includes(order.status) && Array.isArray(order.items)) {
-            for (const it of order.items) {
-              let resolvedVariantId = it.variant_id || null;
-              if (!resolvedVariantId && it.variant_info && it.variant_info.includes('SKU:')) {
-                const m = it.variant_info.match(/SKU:\s*([^)]+)/);
-                if (m && m[1]) {
-                  const row = db.prepare('SELECT id FROM product_variants WHERE sku = ?').get(m[1].trim());
-                  if (row) resolvedVariantId = row.id;
+            if (['ODENDI', 'HAZIRLANIYOR', 'KARGOLANDI', 'TESLIM_EDILDI'].includes(order.status)) {
+              for (const it of order.items) {
+                let resolvedVariantId = it.variant_id || null;
+                if (!resolvedVariantId && it.variant_info && it.variant_info.includes('SKU:')) {
+                  const m = it.variant_info.match(/SKU:\s*([^)]+)/);
+                  if (m && m[1]) {
+                    const row = await getOne('SELECT id FROM product_variants WHERE sku = $1', [m[1].trim()]);
+                    if (row) resolvedVariantId = row.id;
+                  }
                 }
-              }
 
-              const qty = parseInt(it.quantity, 10) || 1;
-              if (resolvedVariantId) {
-                db.prepare('UPDATE product_variants SET stock = MAX(0, stock - ?) WHERE id = ?').run(qty, resolvedVariantId);
-              }
-            }
-          }
-        } else {
-          // If order exists, update status & tracking if changed
-          if (order.status && order.status !== existing.status) {
-            db.prepare('UPDATE orders SET status = ?, tracking_number = COALESCE(?, tracking_number), updated_at = CURRENT_TIMESTAMP WHERE id = ?')
-              .run(order.status, order.tracking_number || null, existing.id);
-
-            // If order was cancelled or returned, return stock
-            if ((order.status === 'IPTAL' || order.status === 'IADE') && existing.status !== 'IPTAL' && existing.status !== 'IADE') {
-              const items = db.prepare('SELECT variant_id, quantity FROM order_items WHERE order_id = ?').all(existing.id);
-              for (const it of items) {
-                db.prepare('UPDATE product_variants SET stock = stock + ? WHERE id = ?').run(it.quantity, it.variant_id);
+                const qty = parseInt(it.quantity, 10) || 1;
+                if (resolvedVariantId) {
+                  await execute(
+                    'UPDATE product_variants SET stock = GREATEST(0, stock - $1) WHERE id = $2',
+                    [qty, resolvedVariantId]
+                  );
+                }
               }
             }
           }
         }
       }
     }
-    const all = orderService.getAllOrders();
+    const all = await orderService.getAllOrders();
     res.json({ success: true, orders: all });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
@@ -283,64 +267,36 @@ router.post('/orders/sync', (req, res) => {
 });
 
 // Transition an order status
-router.post('/orders/:id/transition', (req, res) => {
+router.post('/orders/:id/transition', async (req, res) => {
   try {
-    const { to_status, tracking_number, note, order_number, order_data } = req.body;
+    const { to_status, tracking_number, note, order_number } = req.body;
     let orderId = parseInt(req.params.id, 10);
 
     if (!to_status) {
       return res.status(400).json({ success: false, error: 'Hedef durum (to_status) belirtilmelidir.' });
     }
 
-    // Serverless instance auto-rehydration check
-    let existing = db.prepare('SELECT id FROM orders WHERE id = ?').get(orderId);
+    let existing = isNaN(orderId)
+      ? null
+      : await getOne('SELECT id FROM orders WHERE id = $1', [orderId]);
     if (!existing && order_number) {
-      existing = db.prepare('SELECT id FROM orders WHERE order_number = ?').get(order_number);
+      existing = await getOne('SELECT id FROM orders WHERE order_number = $1', [order_number]);
       if (existing) orderId = existing.id;
     }
 
-    if (!existing && (order_data || order_number)) {
-      const data = order_data || {};
-      const ordNum = data.order_number || order_number || `ORD-${orderId}`;
-      db.prepare(`
-        INSERT OR REPLACE INTO orders (
-          id, order_number, session_token, status, tracking_number,
-          customer_name, customer_email, customer_phone, shipping_address, shipping_city,
-          subtotal_cents, discount_cents, shipping_cents, total_cents, coupon_code,
-          idempotency_key, created_at, updated_at
-        ) VALUES (
-          ?, ?, ?, ?, ?,
-          ?, ?, ?, ?, ?,
-          ?, ?, ?, ?, ?,
-          ?, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP
-        )
-      `).run(
-        orderId,
-        ordNum,
-        data.session_token || 'serverless-sync',
-        data.status || 'ODENDI',
-        tracking_number || data.tracking_number || null,
-        data.customer_name || 'Ömer Faruk Üzer',
-        data.customer_email || 'farukuzer1453@gmail.com',
-        data.customer_phone || '-',
-        data.shipping_address || 'Adres',
-        data.shipping_city || 'Kahramanmaraş',
-        data.subtotal_cents || data.total_cents || 0,
-        data.discount_cents || 0,
-        data.shipping_cents || 0,
-        data.total_cents || 0,
-        data.coupon_code || null,
-        `SYNC-${orderId}`
-      );
+    if (!existing) {
+      return res.status(404).json({ success: false, error: `Sipariş bulunamadı (ID: ${req.params.id})` });
     }
 
-    const result = transitionOrder(orderId, to_status, {
+    const result = await transitionOrder(orderId, to_status, {
       tracking_number,
       note
     });
 
-    const updatedRow = db.prepare('SELECT order_number FROM orders WHERE id = ?').get(orderId);
-    const updatedOrder = updatedRow ? orderService.getOrderByNumber(updatedRow.order_number) : { id: orderId, status: to_status, tracking_number };
+    const updatedRow = await getOne('SELECT order_number FROM orders WHERE id = $1', [orderId]);
+    const updatedOrder = updatedRow
+      ? await orderService.getOrderByNumber(updatedRow.order_number)
+      : { id: orderId, status: to_status, tracking_number };
 
     res.json({
       success: true,
@@ -353,9 +309,9 @@ router.post('/orders/:id/transition', (req, res) => {
 });
 
 // Inventory levels for monitoring stock changes
-router.get('/inventory', (req, res) => {
+router.get('/inventory', async (req, res) => {
   try {
-    const inventory = orderService.getInventoryStatus();
+    const inventory = await orderService.getInventoryStatus();
     res.json({ success: true, inventory });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
@@ -363,32 +319,28 @@ router.get('/inventory', (req, res) => {
 });
 
 // Admin stats
-router.get('/stats', (req, res) => {
+router.get('/stats', async (req, res) => {
   try {
-    const orderStats = db.prepare(`
-      SELECT status, COUNT(*) as count 
-      FROM orders 
-      GROUP BY status
-    `).all();
-
-    const revenueRow = db.prepare(`
-      SELECT SUM(total_cents) as total_revenue_cents 
-      FROM orders 
-      WHERE status IN ('ODENDI', 'HAZIRLANIYOR', 'KARGOLANDI', 'TESLIM_EDILDI')
-    `).get();
-
-    const productCount = db.prepare('SELECT COUNT(*) as count FROM products').get().count;
-    const variantCount = db.prepare('SELECT COUNT(*) as count FROM product_variants').get().count;
-    const lowStockCount = db.prepare('SELECT COUNT(*) as count FROM product_variants WHERE stock <= 2').get().count;
+    const [orderStats, revenueRow, productRow, variantRow, lowStockRow] = await Promise.all([
+      getAll('SELECT status, COUNT(*) AS count FROM orders GROUP BY status'),
+      getOne(`
+        SELECT COALESCE(SUM(total_cents), 0) AS total_revenue_cents
+        FROM orders
+        WHERE status IN ('ODENDI', 'HAZIRLANIYOR', 'KARGOLANDI', 'TESLIM_EDILDI')
+      `),
+      getOne('SELECT COUNT(*) AS count FROM products'),
+      getOne('SELECT COUNT(*) AS count FROM product_variants'),
+      getOne('SELECT COUNT(*) AS count FROM product_variants WHERE stock <= 2')
+    ]);
 
     res.json({
       success: true,
       stats: {
         orderStats,
         totalRevenueCents: revenueRow ? revenueRow.total_revenue_cents || 0 : 0,
-        productCount,
-        variantCount,
-        lowStockCount
+        productCount: productRow ? productRow.count : 0,
+        variantCount: variantRow ? variantRow.count : 0,
+        lowStockCount: lowStockRow ? lowStockRow.count : 0
       }
     });
   } catch (err) {

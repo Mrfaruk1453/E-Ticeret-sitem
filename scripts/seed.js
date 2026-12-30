@@ -1,25 +1,22 @@
-const { db } = require('../src/config/database');
+require('dotenv').config();
+const { getOne, execute, transaction, closePool } = require('../src/config/database');
 const { initSchema } = require('../src/db/schema');
 
-function seedDatabase() {
+async function seedDatabase() {
   console.log('🔄 Veritabanı şeması başlatılıyor...');
-  initSchema();
+  await initSchema();
 
   console.log('🧹 Eski veriler temizleniyor...');
-  db.exec('PRAGMA foreign_keys = OFF;');
-  db.exec(`
-    DELETE FROM payments;
-    DELETE FROM order_status_history;
-    DELETE FROM order_items;
-    DELETE FROM orders;
-    DELETE FROM cart_items;
-    DELETE FROM carts;
-    DELETE FROM coupons;
-    DELETE FROM product_variants;
-    DELETE FROM products;
-    DELETE FROM categories;
-  `);
-  db.exec('PRAGMA foreign_keys = ON;');
+  await execute('DELETE FROM payments');
+  await execute('DELETE FROM order_status_history');
+  await execute('DELETE FROM order_items');
+  await execute('DELETE FROM orders');
+  await execute('DELETE FROM cart_items');
+  await execute('DELETE FROM carts');
+  await execute('DELETE FROM coupons');
+  await execute('DELETE FROM product_variants');
+  await execute('DELETE FROM products');
+  await execute('DELETE FROM categories');
 
   console.log('🌱 Şablonun 12 kategorisi (Türkçe & Sıralı) ekleniyor...');
   const categories = [
@@ -38,10 +35,12 @@ function seedDatabase() {
   ];
 
   const catMap = {};
-  const insertCatStmt = db.prepare('INSERT INTO categories (name, slug, image, sort_order) VALUES (?, ?, ?, ?)');
   for (const cat of categories) {
-    const res = insertCatStmt.run(cat.name, cat.slug, cat.image, cat.sort_order);
-    catMap[cat.slug] = res.lastInsertRowid;
+    const res = await getOne(
+      'INSERT INTO categories (name, slug, image, sort_order) VALUES ($1, $2, $3, $4) RETURNING id',
+      [cat.name, cat.slug, cat.image, cat.sort_order]
+    );
+    catMap[cat.slug] = res.id;
   }
 
   console.log('🌱 İndirim kuponları ekleniyor...');
@@ -58,12 +57,12 @@ function seedDatabase() {
     { code: 'PASIFKUPON', discount_type: 'FIXED', discount_value: 2000, min_cart_cents: 10000, expires_at: nextYear, is_active: 0 }
   ];
 
-  const insertCouponStmt = db.prepare(`
-    INSERT INTO coupons (code, discount_type, discount_value, min_cart_cents, expires_at, is_active)
-    VALUES (?, ?, ?, ?, ?, ?)
-  `);
   for (const cp of coupons) {
-    insertCouponStmt.run(cp.code, cp.discount_type, cp.discount_value, cp.min_cart_cents, cp.expires_at, cp.is_active);
+    await execute(
+      `INSERT INTO coupons (code, discount_type, discount_value, min_cart_cents, expires_at, is_active)
+       VALUES ($1, $2, $3, $4, $5, $6)`,
+      [cp.code, cp.discount_type, cp.discount_value, cp.min_cart_cents, cp.expires_at, cp.is_active]
+    );
   }
 
   console.log('🌱 Görsellere %100 uygun, SEO uyumlu ürünler ve varyantlar ekleniyor...');
@@ -607,45 +606,54 @@ function seedDatabase() {
     }
   ];
 
-  const insertProductStmt = db.prepare(`
-    INSERT INTO products (
-      category_id, name, slug, description, base_price_cents, image, rating, review_count, is_featured, is_recent
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-  `);
-
-  const insertVariantStmt = db.prepare(`
-    INSERT INTO product_variants (
-      product_id, sku, size, color, stock, price_cents
-    ) VALUES (?, ?, ?, ?, ?, ?)
-  `);
-
   let totalProducts = 0;
   let totalVariants = 0;
 
-  for (const prod of products) {
-    const catId = catMap[prod.cat] || 1;
-    const pRes = insertProductStmt.run(
-      catId, prod.name, prod.slug, prod.desc, prod.base_price_cents,
-      prod.image, prod.rating, prod.review_count, prod.is_featured, prod.is_recent
-    );
-    const prodId = pRes.lastInsertRowid;
-    totalProducts++;
+  await transaction(async (client) => {
+    for (const prod of products) {
+      const catId = catMap[prod.cat] || null;
+      const pRes = await getOne(
+        `INSERT INTO products (
+          category_id, name, slug, description, base_price_cents, image, rating, review_count, is_featured, is_recent
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10)
+        RETURNING id`,
+        [
+          catId, prod.name, prod.slug, prod.desc, prod.base_price_cents,
+          prod.image, prod.rating, prod.review_count, prod.is_featured, prod.is_recent
+        ],
+        client
+      );
+      const prodId = pRes.id;
+      totalProducts++;
 
-    for (const v of prod.variants) {
-      insertVariantStmt.run(prodId, v.sku, v.size, v.color, v.stock, v.price_cents);
-      totalVariants++;
+      for (const v of prod.variants) {
+        await execute(
+          `INSERT INTO product_variants (
+            product_id, sku, size, color, stock, price_cents
+          ) VALUES ($1, $2, $3, $4, $5, $6)`,
+          [prodId, v.sku, v.size, v.color, v.stock, v.price_cents],
+          client
+        );
+        totalVariants++;
+      }
     }
-  }
+  });
 
   console.log(`✅ Tohumlama Tamamlandı!`);
-  console.log(`   - Toplam Kategori: ${categories.length} (Şablonun orijinal 10 kategorisi)`);
-  console.log(`   - Toplam Ürün: ${totalProducts} (Şartnamedeki "en az 30 ürün" kuralı sağlandı)`);
-  console.log(`   - Toplam Varyant: ${totalVariants} (Şartnamedeki "en az 10 üründe varyant" kuralı sağlandı)`);
+  console.log(`   - Toplam Kategori: ${categories.length}`);
+  console.log(`   - Toplam Ürün: ${totalProducts}`);
+  console.log(`   - Toplam Varyant: ${totalVariants}`);
   console.log(`   - Toplam Kupon: ${coupons.length}`);
 }
 
 if (require.main === module) {
-  seedDatabase();
+  seedDatabase()
+    .then(() => closePool())
+    .catch(async (err) => {
+      console.error('Seed hatası:', err);
+      await closePool();
+      process.exit(1);
+    });
 }
 
 module.exports = { seedDatabase };

@@ -3,21 +3,21 @@ const router = express.Router();
 const cartService = require('../services/cartService');
 
 // Get cart details
-router.get('/', (req, res) => {
+router.get('/', async (req, res) => {
   try {
-    const cart = cartService.getCartDetails(req.sessionToken);
+    const cart = await cartService.getCartDetails(req.sessionToken);
     res.json({ success: true, cart });
   } catch (err) {
     res.status(500).json({ success: false, error: err.message });
   }
 });
 
-// Sync cart from client cache (Vercel serverless multi-instance support)
+// Sync cart from client cache
 // Idempotent: only restores when server cart is empty so quantities never duplicate/multiply
-router.post('/sync', (req, res) => {
+router.post('/sync', async (req, res) => {
   try {
     const { items, couponCode } = req.body;
-    const currentCart = cartService.getCartDetails(req.sessionToken);
+    const currentCart = await cartService.getCartDetails(req.sessionToken);
 
     if (currentCart.items.length === 0 && Array.isArray(items) && items.length > 0) {
       for (const it of items) {
@@ -25,18 +25,18 @@ router.post('/sync', (req, res) => {
         const qty = parseInt(it.quantity, 10) || 1;
         if (variantId && qty > 0) {
           try {
-            cartService.addToCart(req.sessionToken, variantId, qty);
+            await cartService.addToCart(req.sessionToken, variantId, qty);
           } catch (e) {}
         }
       }
       if (couponCode) {
         try {
-          cartService.applyCouponToCart(req.sessionToken, couponCode);
+          await cartService.applyCouponToCart(req.sessionToken, couponCode);
         } catch (e) {}
       }
     }
 
-    const cart = cartService.getCartDetails(req.sessionToken);
+    const cart = await cartService.getCartDetails(req.sessionToken);
     res.json({ success: true, cart, message: 'Sepet eşitlendi.' });
   } catch (err) {
     res.status(400).json({ success: false, error: err.message });
@@ -44,10 +44,10 @@ router.post('/sync', (req, res) => {
 });
 
 // Clear entire cart
-router.post('/clear', (req, res) => {
+router.post('/clear', async (req, res) => {
   try {
-    cartService.clearCart(req.sessionToken);
-    const cart = cartService.getCartDetails(req.sessionToken);
+    await cartService.clearCart(req.sessionToken);
+    const cart = await cartService.getCartDetails(req.sessionToken);
     res.json({ success: true, cart, message: 'Sepetiniz temizlendi.' });
   } catch (err) {
     res.status(400).json({ success: false, error: err.message });
@@ -55,13 +55,13 @@ router.post('/clear', (req, res) => {
 });
 
 // Add item to cart
-router.post('/add', (req, res) => {
+router.post('/add', async (req, res) => {
   try {
     const { variant_id, quantity } = req.body;
     if (!variant_id) {
       return res.status(400).json({ success: false, error: 'Lütfen ürün beden/renk varyantı seçiniz.' });
     }
-    const cart = cartService.addToCart(req.sessionToken, variant_id, quantity);
+    const cart = await cartService.addToCart(req.sessionToken, variant_id, quantity);
     res.json({ success: true, cart, message: 'Ürün sepete eklendi.' });
   } catch (err) {
     res.status(400).json({ success: false, error: err.message });
@@ -69,13 +69,13 @@ router.post('/add', (req, res) => {
 });
 
 // Update cart item quantity
-router.post('/update', (req, res) => {
+router.post('/update', async (req, res) => {
   try {
     const { cart_item_id, quantity } = req.body;
     if (!cart_item_id || quantity === undefined) {
       return res.status(400).json({ success: false, error: 'Geçersiz parametreler.' });
     }
-    const cart = cartService.updateCartItem(req.sessionToken, cart_item_id, quantity);
+    const cart = await cartService.updateCartItem(req.sessionToken, cart_item_id, quantity);
     res.json({ success: true, cart });
   } catch (err) {
     res.status(400).json({ success: false, error: err.message });
@@ -83,13 +83,13 @@ router.post('/update', (req, res) => {
 });
 
 // Remove item from cart
-router.post('/remove', (req, res) => {
+router.post('/remove', async (req, res) => {
   try {
     const { cart_item_id } = req.body;
     if (!cart_item_id) {
       return res.status(400).json({ success: false, error: 'Geçersiz öğe ID.' });
     }
-    const cart = cartService.removeFromCart(req.sessionToken, cart_item_id);
+    const cart = await cartService.removeFromCart(req.sessionToken, cart_item_id);
     res.json({ success: true, cart, message: 'Ürün sepetten çıkarıldı.' });
   } catch (err) {
     res.status(400).json({ success: false, error: err.message });
@@ -97,13 +97,13 @@ router.post('/remove', (req, res) => {
 });
 
 // Apply coupon code
-router.post('/coupon', (req, res) => {
+router.post('/coupon', async (req, res) => {
   try {
     const { code } = req.body;
     if (!code) {
       return res.status(400).json({ success: false, error: 'Lütfen bir kupon kodu giriniz.' });
     }
-    const cart = cartService.applyCouponToCart(req.sessionToken, code);
+    const cart = await cartService.applyCouponToCart(req.sessionToken, code);
     res.json({ success: true, cart, message: 'Kupon uygulandı!' });
   } catch (err) {
     res.status(400).json({ success: false, error: err.message });
@@ -111,9 +111,9 @@ router.post('/coupon', (req, res) => {
 });
 
 // Remove coupon code
-router.post('/coupon/remove', (req, res) => {
+router.post('/coupon/remove', async (req, res) => {
   try {
-    const cart = cartService.removeCouponFromCart(req.sessionToken);
+    const cart = await cartService.removeCouponFromCart(req.sessionToken);
     res.json({ success: true, cart, message: 'Kupon kaldırıldı.' });
   } catch (err) {
     res.status(400).json({ success: false, error: err.message });

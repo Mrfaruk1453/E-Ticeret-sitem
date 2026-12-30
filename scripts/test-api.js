@@ -198,26 +198,15 @@ async function runApiVerification() {
 
   } finally {
     try {
-      const { db } = require('../src/config/database');
-      db.prepare(`
-        DELETE FROM order_items WHERE order_id IN (
-          SELECT id FROM orders WHERE customer_name IN ('Test Müşteri', 'Faruk Öğrenci')
-        )
-      `).run();
-      db.prepare(`
-        DELETE FROM order_status_history WHERE order_id IN (
-          SELECT id FROM orders WHERE customer_name IN ('Test Müşteri', 'Faruk Öğrenci')
-        )
-      `).run();
-      db.prepare(`
-        DELETE FROM payments WHERE order_id IN (
-          SELECT id FROM orders WHERE customer_name IN ('Test Müşteri', 'Faruk Öğrenci')
-        )
-      `).run();
-      db.prepare(`
+      const { execute, closePool } = require('../src/config/database');
+      await execute(`
         DELETE FROM orders WHERE customer_name IN ('Test Müşteri', 'Faruk Öğrenci')
-      `).run();
-    } catch(e) {}
+      `);
+      await execute(`
+        DELETE FROM carts WHERE session_token = $1
+      `, [cookieJar['session_token'] || '']);
+      await closePool();
+    } catch (e) {}
     server.close();
   }
 }

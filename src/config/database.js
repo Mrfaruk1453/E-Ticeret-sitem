@@ -1,62 +1,106 @@
-const path = require('path');
-const fs = require('fs');
+const { Pool, types } = require('pg');
 
-const isVercel = process.env.VERCEL === '1' || process.env.VERCEL === 'true' || !!process.env.NOW_REGION;
+// Return BIGINT (COUNT, SUM) as JS numbers and NUMERIC as floats for seamless API compatibility
+types.setTypeParser(20, (val) => (val === null ? null : parseInt(val, 10)));
+types.setTypeParser(1700, (val) => (val === null ? null : parseFloat(val)));
 
-let dbPath;
-if (isVercel) {
-  // On Vercel serverless, the root filesystem is read-only.
-  // We copy the seeded database to /tmp which is writable.
-  dbPath = path.join('/tmp', 'ecommerce.db');
-  const sourceDbPath = path.join(__dirname, '..', '..', 'data', 'ecommerce.db');
+const isVercel =
+  process.env.VERCEL === '1' ||
+  process.env.VERCEL === 'true' ||
+  !!process.env.NOW_REGION;
 
-  if (!fs.existsSync(dbPath)) {
-    if (fs.existsSync(sourceDbPath)) {
-      try {
-        fs.copyFileSync(sourceDbPath, dbPath);
-        console.log('Copied database to /tmp/ecommerce.db on Vercel');
-      } catch (err) {
-        console.error('Failed to copy ecommerce.db to /tmp:', err);
-      }
-    }
-  }
-} else {
-  const dataDir = path.join(__dirname, '..', '..', 'data');
-  if (!fs.existsSync(dataDir)) {
-    fs.mkdirSync(dataDir, { recursive: true });
-  }
-  dbPath = process.env.DB_PATH || path.join(dataDir, 'ecommerce.db');
+const connectionString =
+  process.env.DATABASE_URL ||
+  process.env.POSTGRES_URL ||
+  process.env.SUPABASE_DB_URL;
+
+if (!connectionString) {
+  console.warn(
+    'WARNING: DATABASE_URL is not set. PostgreSQL queries will fail until DATABASE_URL is configured.'
+  );
 }
 
-// Node.js v22+ built-in SQLite
-const { DatabaseSync } = require('node:sqlite');
-const db = new DatabaseSync(dbPath);
+const useSsl =
+  connectionString &&
+  !connectionString.includes('localhost') &&
+  !connectionString.includes('127.0.0.1') &&
+  !connectionString.includes('sslmode=disable');
 
-// Enable WAL mode and foreign keys for concurrency & data integrity
-db.exec('PRAGMA journal_mode = WAL;');
-db.exec('PRAGMA foreign_keys = ON;');
-db.exec('PRAGMA busy_timeout = 5000;');
+const pool = new Pool({
+  connectionString,
+  ssl: useSsl ? { rejectUnauthorized: false } : false,
+  max: isVercel ? 5 : 10,
+  idleTimeoutMillis: 15000,
+  connectionTimeoutMillis: 10000
+});
+
+pool.on('error', (err) => {
+  console.error('Unexpected PostgreSQL pool error:', err.message);
+});
 
 /**
- * Execute a function inside an immediate transaction (row/table locking)
- * Guarantees serializability and prevents race conditions in concurrent orders
+ * Execute a parameterized SQL query using either a transaction client or the shared pool
  */
-function transaction(fn) {
-  db.exec('BEGIN IMMEDIATE');
+async function query(text, params = [], client = null) {
+  const runner = client || pool;
+  return runner.query(text, params);
+}
+
+/**
+ * Fetch a single row or null
+ */
+async function getOne(text, params = [], client = null) {
+  const res = await query(text, params, client);
+  return res.rows[0] || null;
+}
+
+/**
+ * Fetch all matching rows
+ */
+async function getAll(text, params = [], client = null) {
+  const res = await query(text, params, client);
+  return res.rows;
+}
+
+/**
+ * Execute a write statement (INSERT/UPDATE/DELETE) and return { rowCount, rows }
+ */
+async function execute(text, params = [], client = null) {
+  const res = await query(text, params, client);
+  return { rowCount: res.rowCount, rows: res.rows };
+}
+
+/**
+ * Execute an async callback inside a PostgreSQL transaction (BEGIN / COMMIT / ROLLBACK).
+ * Guarantees atomicity and prevents race conditions when paired with SELECT ... FOR UPDATE.
+ */
+async function transaction(fn) {
+  const client = await pool.connect();
   try {
-    const result = fn();
-    db.exec('COMMIT');
+    await client.query('BEGIN');
+    const result = await fn(client);
+    await client.query('COMMIT');
     return result;
   } catch (err) {
     try {
-      db.exec('ROLLBACK');
+      await client.query('ROLLBACK');
     } catch (_) {}
     throw err;
+  } finally {
+    client.release();
   }
 }
 
+async function closePool() {
+  await pool.end();
+}
+
 module.exports = {
-  db,
+  pool,
+  query,
+  getOne,
+  getAll,
+  execute,
   transaction,
-  dbPath
+  closePool
 };

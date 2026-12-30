@@ -1,4 +1,4 @@
-const { db } = require('../config/database');
+const { getOne } = require('../config/database');
 const crypto = require('crypto');
 
 // Standard sandbox test cards
@@ -11,9 +11,9 @@ const SANDBOX_TEST_CARDS = {
 /**
  * Simulates a payment gateway sandbox processing
  * @param {object} paymentDetails - card number, expiry, cvv, amountCents, idempotencyKey
- * @returns {object} Payment gateway response
+ * @returns {Promise<object>} Payment gateway response
  */
-function processSandboxPayment(paymentDetails) {
+async function processSandboxPayment(paymentDetails) {
   const {
     cardNumber,
     cardExpiry,
@@ -26,9 +26,9 @@ function processSandboxPayment(paymentDetails) {
   const cleanCard = (cardNumber || '').replace(/\s+/g, '');
   const last4 = cleanCard.slice(-4) || '4242';
 
-  // Check idempotency key: If this key has already been processed successfully, return existing result
+  // Check idempotency key: If this key has already been processed, return existing result
   if (idempotencyKey) {
-    const existing = db.prepare('SELECT * FROM payments WHERE provider_ref = ?').get(idempotencyKey);
+    const existing = await getOne('SELECT * FROM payments WHERE provider_ref = $1', [idempotencyKey]);
     if (existing) {
       return {
         success: existing.status === 'SUCCESS',
