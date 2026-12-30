@@ -130,7 +130,7 @@ function renderProductCard(p) {
         <!-- Ürün Bilgisi -->
         <div class="modern-product-info">
           <div>
-            <div class="product-category-sub">${p.category_name || 'MultiShop Koleksiyonu'}</div>
+            <div class="product-category-sub">${p.category_name || 'Kruvane Koleksiyonu'}</div>
             <h3 class="product-title-heading h6 m-0">
               <a href="/detail.html?slug=${p.slug}" class="product-title-link" title="${p.name}">
                 ${p.name}

@@ -257,7 +257,7 @@ app.use((req, res) => {
 if (require.main === module) {
   app.listen(PORT, () => {
     console.log(`====================================================`);
-    console.log(` MultiShop E-Ticaret Sistemi Yayında!`);
+    console.log(` Kruvane E-Ticaret Sistemi Yayında!`);
     console.log(` Adres: http://localhost:${PORT}`);
     console.log(` Admin Paneli: http://localhost:${PORT}/admin.html`);
     console.log(`====================================================`);

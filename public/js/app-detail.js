@@ -49,7 +49,7 @@ function renderProductDetail(p) {
   // Update breadcrumbs and titles
   
   // Dynamic SEO Meta Tags
-  document.title = `${p.name} | MultiShop Lüks Moda`;
+  document.title = `${p.name} | Kruvane Lüks Moda`;
 
   let descMeta = document.querySelector('meta[name="description"]');
   if (!descMeta) {
@@ -57,7 +57,7 @@ function renderProductDetail(p) {
     descMeta.name = 'description';
     document.head.appendChild(descMeta);
   }
-  const cleanDesc = (p.description || `${p.name} en seçkin kumaş kalitesi ve modern kesimleriyle MultiShop'ta.`).substring(0, 160);
+  const cleanDesc = (p.description || `${p.name} en seçkin kumaş kalitesi ve modern kesimleriyle Kruvane'de.`).substring(0, 160);
   descMeta.content = cleanDesc;
 
   let canonicalLink = document.querySelector('link[rel="canonical"]');
@@ -77,7 +77,7 @@ function renderProductDetail(p) {
     }
     el.content = val;
   };
-  setMetaProp('og:title', `${p.name} | MultiShop`);
+  setMetaProp('og:title', `${p.name} | Kruvane`);
   setMetaProp('og:description', cleanDesc);
   setMetaProp('og:image', p.image || 'https://e-ticeret-sitem.vercel.app/img/carousel-1.jpg');
   setMetaProp('og:url', `https://e-ticeret-sitem.vercel.app/detail.html?slug=${p.slug}`);
@@ -104,7 +104,7 @@ function renderProductDetail(p) {
         "sku": (p.variants && p.variants[0] && p.variants[0].sku) ? p.variants[0].sku : `MS-${p.id}`,
         "brand": {
           "@type": "Brand",
-          "name": "MultiShop"
+          "name": "Kruvane"
         },
         "offers": {
           "@type": "Offer",
@@ -114,7 +114,7 @@ function renderProductDetail(p) {
           "url": `https://e-ticeret-sitem.vercel.app/detail.html?slug=${p.slug}`,
           "seller": {
             "@type": "Organization",
-            "name": "MultiShop"
+            "name": "Kruvane"
           }
         },
         ...(p.review_count > 0 ? {

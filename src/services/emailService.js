@@ -47,7 +47,7 @@ async function sendOrderConfirmationEmail(order, items) {
   const html = `
     <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px; border: 1px solid #eee; border-radius: 8px;">
       <div style="background-color: #ffd333; padding: 15px; text-align: center; border-radius: 6px;">
-        <h2 style="margin: 0; color: #3d464d;">MultiShop - Siparişiniz Alındı!</h2>
+        <h2 style="margin: 0; color: #3d464d;">Kruvane - Siparişiniz Alındı!</h2>
       </div>
       <p style="margin-top: 20px;">Sayın <strong>${order.customer_name}</strong>,</p>
       <p>Siparişiniz başarıyla alınmış ve onaylanmıştır. Sipariş detaylarınız aşağıdadır:</p>
@@ -87,7 +87,7 @@ async function sendOrderConfirmationEmail(order, items) {
   `;
 
   const mailOptions = {
-    from: `"MultiShop E-Ticaret" <no-reply@multishop.com>`,
+    from: `"Kruvane E-Ticaret" <no-reply@kruvane.com>`,
     to: order.customer_email,
     bcc: STORE_EMAIL, // Requirement: gizli bir kopya mağazaya düşmeli
     subject: `Sipariş Onayı - ${order.order_number}`,

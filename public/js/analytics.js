@@ -73,7 +73,7 @@
     // Konsol Günlüğü (Development/Sunum Kolaylığı)
     log: function (action, payload) {
       if (console && console.info) {
-        console.info(`%cMultiShop Analytics ${action}`, 'background: #3D464D; color: #FFD333; font-weight: bold; padding: 2px 6px; border-radius: 3px;', payload);
+        console.info(`%cKruvane Analytics ${action}`, 'background: #3D464D; color: #FFD333; font-weight: bold; padding: 2px 6px; border-radius: 3px;', payload);
       }
     }
   };

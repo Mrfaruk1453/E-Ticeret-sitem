@@ -1,6 +1,6 @@
-# MultiShop E-Ticaret Platformu
+# Kruvane E-Ticaret Platformu
 
-> MultiShop, modern, güvenli ve kuruş bazlı hesaplama mimarisine sahip lüks moda, giyim ve aksesuar e-ticaret platformudur. 6698 sayılı KVKK ve 6502 sayılı Tüketicinin Korunması Kanunu'na tam uyumlu olarak hizmet verir.
+> Kruvane, modern, güvenli ve kuruş bazlı hesaplama mimarisine sahip lüks moda, giyim ve aksesuar e-ticaret platformudur. 6698 sayılı KVKK ve 6502 sayılı Tüketicinin Korunması Kanunu'na tam uyumlu olarak hizmet verir.
 
 ## Genel Bilgiler
 - **Web Sitesi:** https://e-ticeret-sitem.vercel.app/
@@ -13,7 +13,7 @@
 ## Ana Sayfalar ve Dokümantasyon
 - [Anasayfa](https://e-ticeret-sitem.vercel.app/): Kampanyalar, öne çıkan koleksiyonlar ve yeni gelenler.
 - [Ürün Kataloğu / Mağaza](https://e-ticeret-sitem.vercel.app/shop.html): Kategori, fiyat ve özellik filtrelemeli tam ürün listesi.
-- [Hakkımızda](https://e-ticeret-sitem.vercel.app/hakkinda.html): MultiShop şirket hikayesi, vizyon ve misyon ilkeleri.
+- [Hakkımızda](https://e-ticeret-sitem.vercel.app/hakkinda.html): Kruvane şirket hikayesi, vizyon ve misyon ilkeleri.
 - [Sıkça Sorulan Sorular (SSS)](https://e-ticeret-sitem.vercel.app/sss.html): Sipariş, kargo, ödeme ve iade süreçleri hakkında cevaplar.
 - [Yardım & İade Rehberi](https://e-ticeret-sitem.vercel.app/yardim.html): 4 adımlı iade süreci ve kargo takip rehberi.
 - [Gizlilik Politikası ve KVKK](https://e-ticeret-sitem.vercel.app/gizlilik.html): 6698 sayılı kanun aydınlatma metni ve çerez politikası.
@@ -28,7 +28,7 @@
 - **Çanta & Aksesuar:** Hakiki deri çantalar, kemerler ve lüks takılar (`/shop.html?category=aksesuar`)
 
 ## AI Ajanları için REST API Rehberi
-MultiShop, yapay zeka ajanlarının ve entegrasyonların okuma yapabilmesi için temiz JSON REST API uçları sunar:
+Kruvane, yapay zeka ajanlarının ve entegrasyonların okuma yapabilmesi için temiz JSON REST API uçları sunar:
 
 - `GET /api/products`: Ürün kataloğunu listeler.
   - Parametreler: `category` (slug), `q` (arama metni), `sort` (price_asc, price_desc, newest), `page`, `limit`

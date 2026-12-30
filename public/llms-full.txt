@@ -1,8 +1,8 @@
-# MultiShop İleri Düzey Dokümantasyonu (llms-full.txt)
+# Kruvane İleri Düzey Dokümantasyonu (llms-full.txt)
 > Yapay Zeka Ajanları (AI Agents), LLM Arama Motorları ve Otomasyon Botları için Kapsamlı Teknik ve İşletim Rehberi
 
 ## 1. Platform Özeti ve Mimari
-- **Sistem Adı:** MultiShop Lüks E-Ticaret Platformu
+- **Sistem Adı:** Kruvane Lüks E-Ticaret Platformu
 - **Backend Altyapısı:** Node.js (v26+), Express.js, native `node:sqlite` (DatabaseSync, WAL Modu)
 - **Frontend Altyapısı:** Vanilla JS, Bootstrap 4, FontAwesome 5, Responsive Design
 - **Para Birimi & Finansal Model:** Kuruş (Cents) integer storage. Tüm parasal hesaplamalar sunucu tarafında yapılır (`Math.round` kayan nokta sapmalarına karşı korumalıdır).
@@ -72,4 +72,4 @@ Platform 9 durumlu, 10 izinli geçişe sahip sonlu durum makinesi (Finite State 
 ## 4. İletişim & Haklar
 - **Üniversite & Proje:** Osmaniye Korkut Ata Üniversitesi (OKÜ) Bilgisayar Programcılığı E-Ticaret Dersi
 - **Geliştirici:** Ömer Faruk Üzer (Osmaniye Korkut Ata Üniversitesi Bilgisayar Programcılığı)
-- **Telif Hakları:** MultiShop © 2026. Tüm hakları saklıdır.
+- **Telif Hakları:** Kruvane © 2026. Tüm hakları saklıdır.

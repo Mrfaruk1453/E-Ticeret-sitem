@@ -1,4 +1,4 @@
-# MultiShop robots.txt & AI Crawler Management
+# Kruvane robots.txt & AI Crawler Management
 # 30 Madde Kontrol Listesi - Madde 13 & 30
 
 User-agent: *

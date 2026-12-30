@@ -90,7 +90,7 @@ router.post('/newsletter', (req, res) => {
     db.prepare('INSERT INTO subscribers (email) VALUES (?)').run(cleanEmail);
     return res.json({ 
       success: true, 
-      message: 'Tebrikler! MultiShop bültenine başarıyla abone oldunuz. İlk siparişinize özel %20 indirim kuponunuz: OGRENCI20' 
+      message: 'Tebrikler! Kruvane bültenine başarıyla abone oldunuz. İlk siparişinize özel %20 indirim kuponunuz: OGRENCI20' 
     });
   } catch (err) {
     console.error('Newsletter error:', err);
