@@ -251,7 +251,12 @@
 
                     <!-- Beden Seçimi -->
                     <div class="mb-3">
-                        <strong class="text-dark d-block mb-2">Beden / Ölçü Seçiniz:</strong>
+                        <div class="d-flex justify-content-between align-items-center mb-2">
+                            <strong class="text-dark">Beden / Ölçü Seçiniz:</strong>
+                            <button type="button" class="btn btn-link btn-sm p-0 text-dark font-weight-bold" onclick="openSizeGuideModal()" style="text-decoration: underline; font-size: 12px;">
+                                <i class="fa fa-ruler-horizontal text-primary mr-1"></i> Beden Rehberi
+                            </button>
+                        </div>
                         <div id="variant-sizes-container" class="d-flex flex-wrap"></div>
                     </div>
 
@@ -321,6 +326,16 @@
                     <span class="bg-secondary pr-3 font-weight-bold">İlginizi Çekebilecek Benzer Ürünler</span>
                 </h4>
                 <div id="related-products-container" class="row"></div>
+            </div>
+        </div>
+
+        <!-- Son Gezilen Ürünler -->
+        <div class="row px-xl-5 mt-4" id="recently-viewed-section" style="display: none;">
+            <div class="col-12">
+                <h4 class="section-title position-relative text-uppercase mb-4">
+                    <span class="bg-secondary pr-3 font-weight-bold">Son Gezdiğiniz Ürünler</span>
+                </h4>
+                <div id="recently-viewed-container" class="row"></div>
             </div>
         </div>
     </div>

@@ -1,6 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const orderService = require('../services/orderService');
+const recaptchaService = require('../services/recaptchaService');
 
 router.post('/', async (req, res) => {
   try {
@@ -15,8 +16,17 @@ router.post('/', async (req, res) => {
       cardCvv,
       idempotencyKey,
       cartItems,
-      couponCode
+      couponCode,
+      recaptchaToken
     } = req.body;
+
+    if (recaptchaToken !== undefined) {
+      const ip = (req.headers['x-forwarded-for'] || req.ip || '').toString().split(',')[0].trim();
+      const recaptchaCheck = await recaptchaService.verifyRecaptcha(recaptchaToken, ip);
+      if (!recaptchaCheck.valid) {
+        return res.status(400).json({ success: false, error: recaptchaCheck.error });
+      }
+    }
 
     const result = await orderService.checkoutOrder(req.sessionToken, {
       customerName,

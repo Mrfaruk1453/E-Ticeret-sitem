@@ -268,6 +268,10 @@ function renderProductDetail(p) {
 
   // Render related products
   renderRelatedProducts(p.related_products);
+
+  // Track & render recently viewed products
+  saveRecentlyViewed(p);
+  renderRecentlyViewed(p.id);
 }
 
 // Beden veya Renk değiştiğinde çalışan stok kontrol mantığı
@@ -421,4 +425,101 @@ function renderRelatedProducts(related) {
       </div>
     `;
   }).join('');
+}
+
+/* ==========================================================================
+   Beden Rehberi (Size Guide) Modalı & Son Gezilen Ürünler
+   ========================================================================== */
+function openSizeGuideModal() {
+  let modal = document.getElementById('size-guide-modal');
+  if (!modal) {
+    modal = document.createElement('div');
+    modal.id = 'size-guide-modal';
+    modal.className = 'custom-modal-backdrop';
+    modal.innerHTML = `
+      <div class="custom-modal-card" style="max-width: 540px;">
+        <div class="d-flex justify-content-between align-items-center border-bottom pb-3 mb-3">
+          <h5 class="m-0 font-weight-bold"><i class="fa fa-ruler-combined text-primary mr-2"></i>Beden & Ölçü Rehberi</h5>
+          <button type="button" class="close" onclick="document.getElementById('size-guide-modal').classList.remove('is-open')">&times;</button>
+        </div>
+        <p class="small text-muted mb-3">Ölçümler santimetre (cm) cinsindendir. İki beden arasında kalırsanız rahat kalıp için bir üst bedeni tercih edebilirsiniz.</p>
+        <div class="table-responsive">
+          <table class="table table-bordered table-sm text-center mb-2">
+            <thead class="thead-dark">
+              <tr>
+                <th>Beden</th>
+                <th>Göğüs (cm)</th>
+                <th>Bel (cm)</th>
+                <th>Basen (cm)</th>
+                <th>EU</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr><td><strong>XS</strong></td><td>80 - 84</td><td>62 - 66</td><td>88 - 92</td><td>34</td></tr>
+              <tr><td><strong>S</strong></td><td>84 - 88</td><td>66 - 70</td><td>92 - 96</td><td>36</td></tr>
+              <tr><td><strong>M</strong></td><td>88 - 94</td><td>70 - 76</td><td>96 - 102</td><td>38</td></tr>
+              <tr><td><strong>L</strong></td><td>94 - 100</td><td>76 - 82</td><td>102 - 108</td><td>40</td></tr>
+              <tr><td><strong>XL</strong></td><td>100 - 108</td><td>82 - 90</td><td>108 - 116</td><td>42</td></tr>
+            </tbody>
+          </table>
+        </div>
+        <small class="text-muted"><i class="fa fa-info-circle text-primary mr-1"></i> 14 gün içinde ücretsiz beden değişimi ve iade garantisi.</small>
+      </div>
+    `;
+    modal.addEventListener('click', (e) => {
+      if (e.target === modal) modal.classList.remove('is-open');
+    });
+    document.body.appendChild(modal);
+  }
+  modal.classList.add('is-open');
+}
+window.openSizeGuideModal = openSizeGuideModal;
+
+function saveRecentlyViewed(p) {
+  try {
+    let list = JSON.parse(localStorage.getItem('multishop_recently_viewed') || '[]');
+    list = list.filter(item => item.id !== p.id);
+    list.unshift({
+      id: p.id,
+      slug: p.slug,
+      name: p.name,
+      image: p.image,
+      base_price_cents: p.base_price_cents
+    });
+    localStorage.setItem('multishop_recently_viewed', JSON.stringify(list.slice(0, 8)));
+  } catch (e) {}
+}
+
+function renderRecentlyViewed(currentProductId) {
+  const section = document.getElementById('recently-viewed-section');
+  const container = document.getElementById('recently-viewed-container');
+  if (!section || !container) return;
+
+  try {
+    const list = JSON.parse(localStorage.getItem('multishop_recently_viewed') || '[]')
+      .filter(item => item.id !== currentProductId)
+      .slice(0, 4);
+
+    if (list.length === 0) {
+      section.style.display = 'none';
+      return;
+    }
+
+    section.style.display = 'flex';
+    container.innerHTML = list.map(p => `
+      <div class="col-lg-3 col-md-4 col-sm-6 pb-4">
+        <div class="modern-product-card">
+          <div class="modern-product-img-wrap" style="height: 200px;">
+            <a href="/detail.html?slug=${p.slug}">
+              <img src="${p.image || 'img/product-1.jpg'}" alt="${p.name}" loading="lazy">
+            </a>
+          </div>
+          <div class="modern-product-info p-3">
+            <a href="/detail.html?slug=${p.slug}" class="product-title-link mb-2" title="${p.name}">${p.name}</a>
+            <div class="product-price-current mt-1">${formatMoney(p.base_price_cents)}</div>
+          </div>
+        </div>
+      </div>
+    `).join('');
+  } catch (e) {}
 }

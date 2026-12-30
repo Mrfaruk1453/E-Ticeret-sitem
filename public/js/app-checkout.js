@@ -153,6 +153,12 @@ function setupCheckoutForm() {
       return;
     }
 
+    const recaptchaToken = typeof getRecaptchaToken === 'function' ? getRecaptchaToken('checkout-recaptcha') : '';
+    if (document.getElementById('checkout-recaptcha') && !recaptchaToken) {
+      showToast('Lütfen ödeme öncesi "Ben robot değilim" güvenlik doğrulamasını işaretleyiniz.', 'error');
+      return;
+    }
+
     // Prepare resilient cart items payload
     let cartItemsToSend = [];
     if (currentCart && currentCart.items && currentCart.items.length > 0) {
@@ -186,7 +192,8 @@ function setupCheckoutForm() {
           cardExpiry,
           cardCvv,
           cartItems: cartItemsToSend,
-          couponCode: couponCodeToSend
+          couponCode: couponCodeToSend,
+          recaptchaToken
         })
       });
 
@@ -238,6 +245,7 @@ function setupCheckoutForm() {
           errorContainer.scrollIntoView({ behavior: 'smooth' });
         }
         showToast(errMessage, 'error');
+        if (typeof resetRecaptchaWidget === 'function') resetRecaptchaWidget('checkout-recaptcha');
       }
     } catch (err) {
       showToast('Sunucu ile bağlantı kurulamadı: ' + err.message, 'error');

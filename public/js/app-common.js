@@ -174,6 +174,7 @@ function toggleWishlist(productId, productName = 'Ürün') {
   }
 
   localStorage.setItem('multishop_wishlist', JSON.stringify(list));
+  updateWishlistBadge();
 
   // Sayfadaki tüm eşleşen kalp butonlarını güncelle
   document.querySelectorAll(`.btn-wishlist[data-product-id="${pId}"]`).forEach(btn => {
@@ -184,6 +185,13 @@ function toggleWishlist(productId, productName = 'Ürün') {
       btn.classList.add('active');
       btn.innerHTML = '<i class="fas fa-heart"></i>';
     }
+  });
+}
+
+function updateWishlistBadge() {
+  const count = getWishlist().length;
+  document.querySelectorAll('.wishlist-badge').forEach(b => {
+    b.textContent = count;
   });
 }
 
@@ -543,7 +551,7 @@ document.addEventListener('DOMContentLoaded', () => {
     form.addEventListener('submit', (e) => handleNewsletterSubmit(e, form));
   });
 
-  // İletişim Formunu Gerçek /api/contact Uç Noktasına Bağla
+  // İletişim Formunu Gerçek /api/contact Uç Noktasına Bağla (reCAPTCHA v2 destekli)
   const contactForm = document.getElementById('contactForm');
   if (contactForm) {
     contactForm.addEventListener('submit', async (e) => {
@@ -560,6 +568,12 @@ document.addEventListener('DOMContentLoaded', () => {
         return;
       }
 
+      const recaptchaToken = getRecaptchaToken('contact-recaptcha');
+      if (document.getElementById('contact-recaptcha') && !recaptchaToken) {
+        showToast('Lütfen "Ben robot değilim" güvenlik doğrulamasını işaretleyiniz.', 'danger');
+        return;
+      }
+
       const origHtml = btn ? btn.innerHTML : '';
       if (btn) {
         btn.disabled = true;
@@ -570,7 +584,7 @@ document.addEventListener('DOMContentLoaded', () => {
         const res = await fetch('/api/contact', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ name, email, subject, message })
+          body: JSON.stringify({ name, email, subject, message, recaptchaToken })
         });
         const data = await res.json();
         if (data.success) {
@@ -579,8 +593,10 @@ document.addEventListener('DOMContentLoaded', () => {
           }
           showToast(data.message, 'success');
           contactForm.reset();
+          resetRecaptchaWidget('contact-recaptcha');
         } else {
           showToast(data.error || 'Mesaj gönderilemedi.', 'danger');
+          resetRecaptchaWidget('contact-recaptcha');
         }
       } catch (err) {
         showToast('Bağlantı hatası oluştu, lütfen tekrar deneyin.', 'danger');
@@ -593,7 +609,7 @@ document.addEventListener('DOMContentLoaded', () => {
     });
   }
 
-  // Arama formu
+  // Arama formu + Canlı Arama Önerileri (Autocomplete)
   const searchForms = document.querySelectorAll('.header-search-form');
   searchForms.forEach(form => {
     form.addEventListener('submit', (e) => {
@@ -604,5 +620,368 @@ document.addEventListener('DOMContentLoaded', () => {
         window.location.href = `/shop.html?search=${query}`;
       }
     });
+    initLiveSearchAutocomplete(form);
   });
+
+  // Profesyonel E-Ticaret Modüllerini Başlat
+  initTopbarQuickActions();
+  updateWishlistBadge();
+  initWhatsAppButton();
+  initRecaptchaWidgets();
 });
+
+/* ==========================================================================
+   Google reCAPTCHA v2 Dinamik Yükleyici ve Yönetici
+   ========================================================================== */
+const _recaptchaWidgetIds = {};
+let _recaptchaScriptLoading = null;
+
+async function initRecaptchaWidgets() {
+  const slots = document.querySelectorAll('.recaptcha-slot');
+  if (!slots.length) return;
+
+  try {
+    const res = await fetch('/api/config/recaptcha');
+    const cfg = await res.json();
+    if (!cfg.success || !cfg.siteKey) return;
+
+    await loadRecaptchaScript();
+
+    slots.forEach(slot => {
+      const slotId = slot.id || ('recaptcha-' + Math.random().toString(36).slice(2, 8));
+      slot.id = slotId;
+      if (_recaptchaWidgetIds[slotId] !== undefined) return;
+      slot.innerHTML = '';
+      if (window.grecaptcha && typeof window.grecaptcha.render === 'function') {
+        _recaptchaWidgetIds[slotId] = window.grecaptcha.render(slot, {
+          sitekey: cfg.siteKey,
+          theme: 'light'
+        });
+      }
+    });
+  } catch (err) {
+    console.warn('reCAPTCHA yüklenemedi:', err);
+  }
+}
+
+function loadRecaptchaScript() {
+  if (window.grecaptcha && typeof window.grecaptcha.render === 'function') {
+    return Promise.resolve();
+  }
+  if (_recaptchaScriptLoading) return _recaptchaScriptLoading;
+
+  _recaptchaScriptLoading = new Promise((resolve, reject) => {
+    window.__onRecaptchaApiReady = () => resolve();
+    const s = document.createElement('script');
+    s.src = 'https://www.google.com/recaptcha/api.js?hl=tr&render=explicit&onload=__onRecaptchaApiReady';
+    s.async = true;
+    s.defer = true;
+    s.onerror = reject;
+    document.head.appendChild(s);
+  });
+  return _recaptchaScriptLoading;
+}
+
+function getRecaptchaToken(slotId) {
+  try {
+    if (!window.grecaptcha) return '';
+    const widgetId = _recaptchaWidgetIds[slotId];
+    if (widgetId !== undefined) {
+      return window.grecaptcha.getResponse(widgetId) || '';
+    }
+    return window.grecaptcha.getResponse() || '';
+  } catch (e) {
+    return '';
+  }
+}
+
+function resetRecaptchaWidget(slotId) {
+  try {
+    if (!window.grecaptcha) return;
+    const widgetId = _recaptchaWidgetIds[slotId];
+    if (widgetId !== undefined) {
+      window.grecaptcha.reset(widgetId);
+    }
+  } catch (e) {}
+}
+
+/* ==========================================================================
+   Topbar Hızlı Aksiyonlar (Favorilerim & Sipariş Takibi)
+   ========================================================================== */
+function initTopbarQuickActions() {
+  const topbarCartBtn = document.querySelector('.container-fluid .open-cart-drawer-trigger');
+  if (!topbarCartBtn || !topbarCartBtn.parentElement) return;
+  const parent = topbarCartBtn.parentElement;
+  if (parent.querySelector('.btn-order-track-trigger')) return;
+
+  const trackBtn = document.createElement('button');
+  trackBtn.type = 'button';
+  trackBtn.className = 'btn btn-sm btn-outline-dark font-weight-bold mr-2 btn-order-track-trigger';
+  trackBtn.style.borderRadius = '6px';
+  trackBtn.innerHTML = '<i class="fa fa-truck mr-1 text-primary"></i><span class="d-none d-sm-inline">Sipariş Takip</span>';
+  trackBtn.title = 'Sipariş Durumunu Sorgula';
+  trackBtn.onclick = openOrderTrackModal;
+
+  const wishBtn = document.createElement('button');
+  wishBtn.type = 'button';
+  wishBtn.className = 'btn btn-sm btn-outline-dark font-weight-bold mr-2 btn-wishlist-drawer-trigger';
+  wishBtn.style.borderRadius = '6px';
+  wishBtn.innerHTML = '<i class="fas fa-heart text-danger mr-1"></i><span class="d-none d-sm-inline">Favoriler</span> (<span class="wishlist-badge">0</span>)';
+  wishBtn.title = 'Favori Ürünlerim';
+  wishBtn.onclick = openWishlistDrawer;
+
+  parent.insertBefore(trackBtn, topbarCartBtn);
+  parent.insertBefore(wishBtn, topbarCartBtn);
+}
+
+/* ==========================================================================
+   Favoriler Yan Paneli (Slide-Over Wishlist Drawer)
+   ========================================================================== */
+function ensureWishlistDrawerElements() {
+  let overlay = document.getElementById('wishlist-drawer-overlay');
+  let drawer = document.getElementById('wishlist-drawer');
+
+  if (!overlay) {
+    overlay = document.createElement('div');
+    overlay.id = 'wishlist-drawer-overlay';
+    overlay.className = 'cart-drawer-overlay';
+    overlay.onclick = closeWishlistDrawer;
+    document.body.appendChild(overlay);
+  }
+
+  if (!drawer) {
+    drawer = document.createElement('div');
+    drawer.id = 'wishlist-drawer';
+    drawer.className = 'cart-drawer';
+    drawer.innerHTML = `
+      <div class="cart-drawer-header">
+        <h5 class="cart-drawer-title"><i class="fas fa-heart text-danger mr-2"></i>Favori Ürünlerim</h5>
+        <button class="cart-drawer-close" onclick="closeWishlistDrawer()">&times;</button>
+      </div>
+      <div id="wishlist-drawer-items" class="cart-drawer-body"></div>
+    `;
+    document.body.appendChild(drawer);
+  }
+  return { overlay, drawer };
+}
+
+async function openWishlistDrawer() {
+  const { overlay, drawer } = ensureWishlistDrawerElements();
+  overlay.classList.add('is-open');
+  drawer.classList.add('is-open');
+  document.body.style.overflow = 'hidden';
+  await renderWishlistDrawer();
+}
+
+function closeWishlistDrawer() {
+  document.getElementById('wishlist-drawer-overlay')?.classList.remove('is-open');
+  document.getElementById('wishlist-drawer')?.classList.remove('is-open');
+  document.body.style.overflow = '';
+}
+
+async function renderWishlistDrawer() {
+  const container = document.getElementById('wishlist-drawer-items');
+  if (!container) return;
+
+  const ids = getWishlist();
+  if (!ids.length) {
+    container.innerHTML = `
+      <div class="cart-drawer-empty">
+        <i class="far fa-heart cart-drawer-empty-icon"></i>
+        <h5 class="font-weight-bold text-dark mb-2">Favori Listeniz Boş</h5>
+        <p class="small text-muted mb-4">Beğendiğiniz ürünlerin üzerindeki kalp ikonuna tıklayarak buraya kaydedebilirsiniz.</p>
+        <a href="/shop.html" class="btn btn-primary btn-sm px-4 font-weight-bold" onclick="closeWishlistDrawer()">Ürünleri Keşfet</a>
+      </div>
+    `;
+    return;
+  }
+
+  container.innerHTML = '<div class="text-center py-5"><div class="spinner-border text-primary"></div></div>';
+
+  try {
+    const res = await fetch('/api/products?limit=100');
+    const data = await res.json();
+    const matched = (data.products || []).filter(p => ids.includes(Number(p.id)));
+
+    if (!matched.length) {
+      container.innerHTML = '<div class="text-center py-5 text-muted">Favori ürünleriniz bulunamadı.</div>';
+      return;
+    }
+
+    container.innerHTML = matched.map(p => {
+      const escapedName = p.name.replace(/'/g, "\\'");
+      const defVar = p.variants && p.variants.find(v => v.stock > 0);
+      return `
+        <div class="cart-drawer-item">
+          <img src="${p.image || 'img/product-1.jpg'}" alt="${p.name}" class="cart-drawer-item-img">
+          <div class="cart-drawer-item-info">
+            <a href="/detail.html?slug=${p.slug}" class="cart-drawer-item-name" onclick="closeWishlistDrawer()">${p.name}</a>
+            <div class="font-weight-bold text-primary my-1">${formatMoney(p.base_price_cents)}</div>
+            <div class="d-flex align-items-center" style="gap: 6px;">
+              ${defVar ? `<button type="button" class="btn btn-xs btn-primary font-weight-bold px-2 py-1" style="font-size:11px; border-radius:4px;" onclick="closeWishlistDrawer(); quickAddToCart(${defVar.id}, '${escapedName}')"><i class="fa fa-cart-plus mr-1"></i>Sepete Ekle</button>` : ''}
+              <a href="/detail.html?slug=${p.slug}" class="btn btn-xs btn-outline-dark px-2 py-1" style="font-size:11px; border-radius:4px;">İncele</a>
+              <button type="button" class="cart-drawer-item-remove ml-auto" title="Favorilerden Çıkar" onclick="toggleWishlist(${p.id}, '${escapedName}'); renderWishlistDrawer();"><i class="fa fa-trash-alt"></i></button>
+            </div>
+          </div>
+        </div>
+      `;
+    }).join('');
+  } catch (err) {
+    container.innerHTML = '<div class="alert alert-danger m-3">Favoriler yüklenemedi.</div>';
+  }
+}
+
+/* ==========================================================================
+   Canlı Arama Önerileri (Live Search Autocomplete)
+   ========================================================================== */
+function initLiveSearchAutocomplete(form) {
+  const input = form.querySelector('input[type="text"]');
+  if (!input) return;
+
+  form.style.position = 'relative';
+  let dropdown = form.querySelector('.live-search-dropdown');
+  if (!dropdown) {
+    dropdown = document.createElement('div');
+    dropdown.className = 'live-search-dropdown';
+    form.appendChild(dropdown);
+  }
+
+  let debounceTimer = null;
+  input.setAttribute('autocomplete', 'off');
+
+  input.addEventListener('input', () => {
+    clearTimeout(debounceTimer);
+    const q = input.value.trim();
+    if (q.length < 2) {
+      dropdown.style.display = 'none';
+      dropdown.innerHTML = '';
+      return;
+    }
+
+    debounceTimer = setTimeout(async () => {
+      try {
+        const res = await fetch(`/api/products?search=${encodeURIComponent(q)}&limit=5`);
+        const data = await res.json();
+        if (!data.success || !data.products || data.products.length === 0) {
+          dropdown.innerHTML = `<div class="p-3 text-center small text-muted">"${q}" için sonuç bulunamadı.</div>`;
+          dropdown.style.display = 'block';
+          return;
+        }
+
+        dropdown.innerHTML = data.products.map(p => `
+          <a href="/detail.html?slug=${p.slug}" class="live-search-item">
+            <img src="${p.image || 'img/product-1.jpg'}" alt="${p.name}">
+            <div class="live-search-meta">
+              <div class="live-search-name">${p.name}</div>
+              <div class="live-search-cat">${p.category_name || ''}</div>
+            </div>
+            <div class="live-search-price">${formatMoney(p.base_price_cents)}</div>
+          </a>
+        `).join('') + `
+          <a href="/shop.html?search=${encodeURIComponent(q)}" class="live-search-all">
+            Tüm sonuçları gör (${data.pagination ? data.pagination.total : data.products.length}) <i class="fa fa-arrow-right ml-1"></i>
+          </a>
+        `;
+        dropdown.style.display = 'block';
+      } catch (e) {}
+    }, 240);
+  });
+
+  document.addEventListener('click', (e) => {
+    if (!form.contains(e.target)) {
+      dropdown.style.display = 'none';
+    }
+  });
+}
+
+/* ==========================================================================
+   Sipariş Takip Modalı ("Siparişim Nerede?")
+   ========================================================================== */
+function openOrderTrackModal() {
+  let modal = document.getElementById('order-track-modal');
+  if (!modal) {
+    modal = document.createElement('div');
+    modal.id = 'order-track-modal';
+    modal.className = 'custom-modal-backdrop';
+    modal.innerHTML = `
+      <div class="custom-modal-card">
+        <div class="d-flex justify-content-between align-items-center border-bottom pb-3 mb-3">
+          <h5 class="m-0 font-weight-bold"><i class="fa fa-shipping-fast text-primary mr-2"></i>Sipariş Takip Sorgulama</h5>
+          <button type="button" class="close" onclick="closeOrderTrackModal()">&times;</button>
+        </div>
+        <p class="small text-muted mb-3">Sipariş numaranızı girerek kargo ve hazırlık durumunu anlık olarak takip edebilirsiniz.</p>
+        <form id="order-track-form">
+          <div class="input-group mb-3">
+            <input type="text" id="order-track-input" class="form-control font-weight-bold" placeholder="Örn: ORD-123456-ABCD" required>
+            <div class="input-group-append">
+              <button type="submit" class="btn btn-primary font-weight-bold px-4">Sorgula</button>
+            </div>
+          </div>
+        </form>
+        <div id="recent-local-orders-box"></div>
+      </div>
+    `;
+    modal.addEventListener('click', (e) => {
+      if (e.target === modal) closeOrderTrackModal();
+    });
+    document.body.appendChild(modal);
+
+    document.getElementById('order-track-form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const val = document.getElementById('order-track-input').value.trim();
+      if (val) {
+        window.location.href = `/order-success.html?order=${encodeURIComponent(val)}`;
+      }
+    });
+  }
+
+  // Son siparişleri listele
+  const recentBox = document.getElementById('recent-local-orders-box');
+  if (recentBox) {
+    try {
+      const orders = JSON.parse(localStorage.getItem('multishop_user_orders') || '[]');
+      if (orders.length > 0) {
+        recentBox.innerHTML = `
+          <div class="border-top pt-3 mt-2">
+            <div class="small font-weight-bold text-dark mb-2">Bu Tarayıcıdaki Son Siparişleriniz:</div>
+            <div class="list-group list-group-flush">
+              ${orders.slice(0, 3).map(o => `
+                <a href="/order-success.html?order=${encodeURIComponent(o.order_number)}" class="list-group-item list-group-item-action px-2 py-2 d-flex justify-content-between align-items-center small">
+                  <span><strong>${o.order_number}</strong></span>
+                  <span class="badge badge-primary">${formatMoney(o.total_cents || 0)}</span>
+                </a>
+              `).join('')}
+            </div>
+          </div>
+        `;
+      } else {
+        recentBox.innerHTML = '';
+      }
+    } catch (e) {}
+  }
+
+  modal.classList.add('is-open');
+  setTimeout(() => document.getElementById('order-track-input')?.focus(), 100);
+}
+
+function closeOrderTrackModal() {
+  document.getElementById('order-track-modal')?.classList.remove('is-open');
+}
+
+/* ==========================================================================
+   WhatsApp Hızlı Destek Butonu
+   ========================================================================== */
+function initWhatsAppButton() {
+  if (window.location.pathname.includes('admin')) return;
+  if (document.getElementById('whatsapp-float-btn')) return;
+
+  const wa = document.createElement('a');
+  wa.id = 'whatsapp-float-btn';
+  wa.href = 'https://wa.me/905513514680?text=Merhaba%2C%20MultiShop%20%C3%BCr%C3%BCnleri%20hakk%C4%B1nda%20bilgi%20almak%20istiyorum.';
+  wa.target = '_blank';
+  wa.rel = 'noopener noreferrer';
+  wa.title = 'WhatsApp Canlı Destek';
+  wa.setAttribute('aria-label', 'WhatsApp Canlı Destek');
+  wa.innerHTML = '<i class="fab fa-whatsapp"></i>';
+  document.body.appendChild(wa);
+}

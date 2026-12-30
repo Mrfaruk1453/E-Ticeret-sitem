@@ -11,6 +11,7 @@ const cartRoutes = require('./src/routes/cartRoutes');
 const checkoutRoutes = require('./src/routes/checkoutRoutes');
 const orderRoutes = require('./src/routes/orderRoutes');
 const adminRoutes = require('./src/routes/adminRoutes');
+const recaptchaService = require('./src/services/recaptchaService');
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -53,15 +54,61 @@ app.use('/api', (req, res, next) => {
   next();
 });
 
-// İletişim Formu API Uç Noktası
-app.post('/api/contact', (req, res) => {
-  const { name, email, subject, message } = req.body || {};
+// Hafif Bellek İçi Rate Limiter (Spam ve Brute-Force Koruması)
+function createRateLimiter(maxRequests, windowMs) {
+  const hits = new Map();
+  return (req, res, next) => {
+    const ip = (req.headers['x-forwarded-for'] || req.ip || 'unknown').toString().split(',')[0].trim();
+    const now = Date.now();
+    const record = hits.get(ip) || { count: 0, resetAt: now + windowMs };
+    if (now > record.resetAt) {
+      record.count = 0;
+      record.resetAt = now + windowMs;
+    }
+    record.count += 1;
+    hits.set(ip, record);
+    if (hits.size > 2000) hits.clear();
+    if (record.count > maxRequests) {
+      return res.status(429).json({
+        success: false,
+        error: 'Çok fazla istek gönderdiniz. Lütfen kısa bir süre bekleyip tekrar deneyiniz.'
+      });
+    }
+    next();
+  };
+}
+
+app.use('/api/contact', createRateLimiter(15, 10 * 60 * 1000));
+app.use('/api/newsletter', createRateLimiter(20, 10 * 60 * 1000));
+app.use('/api/admin/login', createRateLimiter(25, 15 * 60 * 1000));
+
+// Google reCAPTCHA v2 İstemci Yapılandırması
+app.get('/api/config/recaptcha', (req, res) => {
+  res.json({
+    success: true,
+    siteKey: recaptchaService.getSiteKey(),
+    isTestKey: recaptchaService.isUsingTestKeys()
+  });
+});
+
+// İletişim Formu API Uç Noktası (reCAPTCHA v2 Destekli)
+app.post('/api/contact', async (req, res) => {
+  const { name, email, subject, message, recaptchaToken } = req.body || {};
   if (!name || !name.trim() || !email || !email.includes('@') || !message || !message.trim()) {
     return res.status(400).json({
       success: false,
       error: 'Lütfen adınız, geçerli e-posta adresiniz ve mesaj alanlarını doldurunuz.'
     });
   }
+
+  if (recaptchaToken !== undefined) {
+    const ip = (req.headers['x-forwarded-for'] || req.ip || '').toString().split(',')[0].trim();
+    const check = await recaptchaService.verifyRecaptcha(recaptchaToken, ip);
+    if (!check.valid) {
+      return res.status(400).json({ success: false, error: check.error });
+    }
+  }
+
   console.log(`[İLETİŞİM FORMU] Gönderen: ${name.trim()} <${email.trim()}> | Konu: ${(subject || '-').trim()}`);
   return res.json({
     success: true,
