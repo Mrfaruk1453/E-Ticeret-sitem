@@ -1,6 +1,6 @@
 const nodemailer = require('nodemailer');
 
-const STORE_EMAIL = process.env.STORE_EMAIL || 'siparis@magaza.com';
+const STORE_EMAIL = process.env.STORE_EMAIL || 'kruvanedestek@gmail.com';
 
 // Setup email transporter (Console / Test JSON transport if no SMTP specified)
 let transporter;
@@ -87,7 +87,7 @@ async function sendOrderConfirmationEmail(order, items) {
   `;
 
   const mailOptions = {
-    from: `"Kruvane E-Ticaret" <no-reply@kruvane.com>`,
+    from: `"Kruvane E-Ticaret" <${STORE_EMAIL}>`,
     to: order.customer_email,
     bcc: STORE_EMAIL, // Requirement: gizli bir kopya mağazaya düşmeli
     subject: `Sipariş Onayı - ${order.order_number}`,

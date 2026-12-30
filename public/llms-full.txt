@@ -50,7 +50,7 @@ Platform 9 durumlu, 10 izinli geçişe sahip sonlu durum makinesi (Finite State 
     {
       "customer": {
         "name": "Ömer Faruk Üzer",
-        "email": "farukuzer1453@gmail.com",
+        "email": "kruvanedestek@gmail.com",
         "phone": "05551234567",
         "city": "Osmaniye",
         "district": "Merkez",
